@@ -1,0 +1,17 @@
+# llama-server output from run-demo.sh
+llama.log
+*.log
+
+# model weights live in ~/models, never in the repo
+*.gguf
+
+# Python
+__pycache__/
+*.pyc
+.venv/
+
+# editors / OS
+.DS_Store
+.zed/
+.idea/
+.vscode/
