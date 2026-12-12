@@ -1,5 +1,8 @@
 # Hello, over a bad line — episode 1 prototype
 
+This is episode 1 of a series. The plan, the episode list and the reasons for the design
+(including why the on-device model stays) are in [docs/PLAN.md](docs/PLAN.md).
+
 A browser (left screen) and a server (right screen) open a TCP connection, run a TLS 1.3
 handshake and exchange one encrypted request. Plain JavaScript runs the protocol, so the
 facts are always right. A 0.8B model running on the phone voices each side and improvises
