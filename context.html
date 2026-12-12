@@ -1,0 +1,364 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+<title>Context window: what does the model remember?</title>
+<link rel="icon" href="data:,">
+<style>
+  :root {
+    --bg: #0d1014; --panel: #141920; --ink: #e8edf2; --dim: #8a96a3; --line: #26303b;
+    --a: #5aa9ff; --b: #ffb547; --good: #6fd08c; --bad: #ff6b6b; --fact: #ffd84d;
+    --seg1: 50vw; --gap: 0px; --seg2: 50vw;
+    font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; background: var(--bg); color: var(--ink); overflow: hidden; -webkit-tap-highlight-color: transparent; }
+  #stage { position: fixed; inset: 0; display: grid; grid-template-columns: var(--seg1) var(--gap) var(--seg2); }
+  .pane { position: relative; display: flex; flex-direction: column; padding: 18px 20px 14px; min-width: 0; min-height: 0; }
+  .pane.a { --me: var(--a); } .pane.b { --me: var(--b); }
+  .hinge { background: #000; }
+  header { display: flex; align-items: center; gap: 12px; }
+  .who { font-size: 22px; font-weight: 700; color: var(--me); }
+  .who small { display: block; font-size: 13px; font-weight: 500; color: var(--dim); }
+  .icon { width: 42px; height: 42px; border-radius: 12px; background: color-mix(in srgb, var(--me) 18%, transparent); display: grid; place-items: center; font-size: 22px; }
+  footer { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-top: 10px; font: 12px/1.3 ui-monospace, Menlo, monospace; color: var(--dim); }
+  .badge { padding: 5px 9px; border-radius: 8px; border: 1px solid var(--line); white-space: nowrap; user-select: none; }
+  .badge.live { border-color: color-mix(in srgb, var(--good) 50%, transparent); color: var(--good); }
+  .badge.warn { border-color: color-mix(in srgb, var(--bad) 50%, transparent); color: var(--bad); }
+
+  /* left screen: the chat, every token a tile */
+  #chat { flex: 1; min-height: 0; overflow-y: auto; scrollbar-width: none; display: flex; flex-direction: column; gap: 10px; padding: 12px 0 6px; }
+  #chat::-webkit-scrollbar { display: none; }
+  .msg { max-width: 88%; background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: 8px 10px; font: 16px/1.75 ui-monospace, Menlo, monospace; white-space: pre-wrap; transition: opacity .5s, filter .5s; }
+  .msg.user { align-self: flex-end; border-bottom-right-radius: 4px; }
+  .msg.assistant { align-self: flex-start; border-bottom-left-radius: 4px; }
+  .msg .who2 { display: block; font: 600 11px/1.2 ui-monospace, Menlo, monospace; color: var(--dim); text-transform: uppercase; letter-spacing: .04em; margin-bottom: 2px; }
+  .msg .n { float: right; margin-left: 10px; color: var(--dim); font-size: 11px; }
+  .t { border-radius: 4px; padding: 1px 0; box-decoration-break: clone; -webkit-box-decoration-break: clone; }
+  .t:nth-child(odd) { background: rgba(90,169,255,.20); } .t:nth-child(even) { background: rgba(90,169,255,.07); }
+  .t.fact { background: var(--fact) !important; color: #0b0e12; font-weight: 700; }
+  .factword { white-space: nowrap; }                             /* keep B·isc·uit on one line */
+  @media (max-height: 640px) { .big { font-size: 34px; } #meters { gap: 9px; padding-top: 10px; } .cost { font-size: 13px; line-height: 1.45; } #ask { padding: 11px 16px; font-size: 16px; } #answer { font-size: 19px; padding: 9px 12px; } }
+  .msg.out { opacity: .45; filter: grayscale(1); }
+  .msg.out:not(.first) { display: none; }                         /* forgotten messages fold into the one line below */
+  .msg.out .t.fact { text-decoration: line-through 3px; }
+  .msg.out .who2::after { content: " · forgotten"; color: var(--bad); }
+  .msg.out.first { opacity: .6; }
+  #cut { align-self: stretch; text-align: center; font: 600 13px/1.2 ui-monospace, Menlo, monospace; color: var(--bad); border-top: 1px dashed var(--bad); border-bottom: 1px dashed var(--bad); padding: 7px 0; margin: 2px 0; }
+
+  /* right screen: the memory meters */
+  #net { position: absolute; top: 18px; right: 20px; text-align: right; font: 12px/1.45 ui-monospace, Menlo, monospace; color: var(--dim); }
+  #net b { color: var(--ink); }
+  #meters { flex: 1; min-height: 0; overflow: hidden; display: flex; flex-direction: column; gap: 14px; padding-top: 16px; }
+  .big { font-size: 46px; font-weight: 800; line-height: 1; color: var(--ink); }
+  .big small { font-size: 18px; font-weight: 600; color: var(--dim); }
+  .label { font: 600 12px/1.3 ui-monospace, Menlo, monospace; color: var(--dim); text-transform: uppercase; letter-spacing: .05em; margin-bottom: 6px; }
+  .bar { height: 14px; border-radius: 7px; background: var(--line); overflow: hidden; display: flex; }
+  .bar i { display: block; height: 100%; transition: width .25s; }
+  .bar i.vis { background: var(--a); } .bar i.hid { background: color-mix(in srgb, var(--dim) 70%, transparent); }
+  .legend { font: 13px/1.5 ui-monospace, Menlo, monospace; color: var(--dim); margin-top: 6px; }
+  .legend b { color: var(--ink); }
+  .sw { display: inline-block; width: 10px; height: 10px; border-radius: 2px; vertical-align: 0; margin-right: 4px; }
+  .cost { font: 14px/1.6 ui-monospace, Menlo, monospace; color: var(--dim); }
+  .cost b { color: var(--ink); }
+  #ask { font: 700 18px system-ui; color: #0b0e12; background: var(--b); border: 0; border-radius: 12px; padding: 14px 20px; cursor: pointer; align-self: flex-start; }
+  #ask:disabled { opacity: .35; cursor: default; }
+  #answer { background: var(--panel); border: 1px solid var(--line); border-left: 4px solid var(--dim); border-radius: 14px; padding: 12px 14px; font-size: 22px; line-height: 1.35; display: none; }
+  #answer.show { display: block; }
+  #answer .verdict { display: block; font: 700 12px/1.2 ui-monospace, Menlo, monospace; text-transform: uppercase; letter-spacing: .05em; margin-bottom: 6px; }
+  #answer.ok { border-left-color: var(--good); } #answer.ok .verdict { color: var(--good); }
+  #answer.bad { border-left-color: var(--bad); } #answer.bad .verdict { color: var(--bad); }
+  #answer.unsure { border-left-color: var(--b); } #answer.unsure .verdict { color: var(--b); }
+  #answer .src { display: block; font: 11px/1.3 ui-monospace, Menlo, monospace; color: var(--dim); margin-top: 6px; }
+
+  #overlay { position: fixed; inset: 0; display: grid; grid-template-columns: var(--seg1) var(--gap) var(--seg2); background: rgba(8,10,13,.96); z-index: 10; pointer-events: none; }
+  #overlay.hide { display: none; }
+  #overlay .card { grid-column: 1; align-self: center; justify-self: center; width: min(520px, 88%); pointer-events: auto; }
+  #overlay .card2 { grid-column: 3; align-self: center; justify-self: center; width: min(520px, 88%); pointer-events: auto; color: var(--dim); font-size: 17px; line-height: 1.55; }
+  #overlay h1 { font-size: 30px; margin: 0 0 8px; }
+  #overlay p { color: var(--dim); font-size: 16px; line-height: 1.5; margin: 0 0 16px; }
+  button.go { font: 700 18px system-ui; color: #0b0e12; background: var(--good); border: 0; border-radius: 12px; padding: 14px 22px; cursor: pointer; }
+
+  #tune { align-self: center; flex: none; margin-top: 10px; background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 8px 12px; font: 12px ui-monospace, Menlo, monospace; color: var(--dim); display: none; }
+  #tune.show { display: block; }
+  #tune input { vertical-align: middle; width: 200px; }
+</style>
+</head>
+<body>
+<div id="stage">
+  <section class="pane a">
+    <header><div class="icon">💬</div><div class="who">The chat<small>every coloured tile is one token</small></div></header>
+    <div id="chat"><div id="cut" hidden></div></div>
+    <footer><span id="status">ready</span><span class="badge" id="model">model: checking…</span></footer>
+  </section>
+  <div class="hinge"></div>
+  <section class="pane b">
+    <header><div class="icon">🧠</div><div class="who">The model's memory<small>its context window, shrunk to fit a phone</small></div></header>
+    <div id="net"></div>
+    <div id="meters">
+      <div><div class="label">Context window</div><div class="big" id="budget">0 <small>tokens</small></div></div>
+      <div>
+        <div class="bar"><i class="vis" id="barVis"></i><i class="hid" id="barHid"></i></div>
+        <div class="legend" id="legend"></div>
+      </div>
+      <div class="cost" id="cost"></div>
+      <button id="ask" disabled>Ask: what's my dog's name?</button>
+      <div id="answer"></div>
+    </div>
+    <div id="tune">hinge <input type="range" id="slider" min="0" max="180" value="180"> <span id="sliderVal">180°</span><br>keys: ← → hinge · Home shut · End open · A asks</div>
+    <footer><span>fold the hinge to shrink its memory</span><span id="tokcheck"></span></footer>
+  </section>
+</div>
+
+<div id="overlay">
+  <div class="card"><h1>What does the model remember?</h1>
+    <p>A model only sees what fits in its context window, measured in tokens. Everything older is simply gone.<br>
+       Here the window is shrunk to a few hundred tokens, and the hinge sets its size.</p>
+    <button class="go" id="go">Play the chat</button></div>
+  <div class="card2">Watch the chat turn into tokens.<br>Then fold the hinge and ask the model about the very first thing you told it.</div>
+</div>
+
+<script>
+"use strict";
+/* ------------------------------------------------------------------ config */
+const qs = new URLSearchParams(location.search);
+const CFG = {
+  base: qs.get("llm") ?? "",
+  scripted: qs.has("scripted"),
+  gapPx: qs.has("gap") ? +qs.get("gap") : null,
+  minBudget: 80, maxBudget: 400,          // tokens: hinge shut to fully open
+  lo: 25, hi: 165,                        // degrees
+  price: +(qs.get("price") ?? 3),         // example rate, US dollars per million input tokens
+  tokenMs: 35, pauseMs: 650,              // playback speed
+};
+const $ = (id) => document.getElementById(id);
+const clamp = (x, a, b) => Math.max(a, Math.min(b, x));
+const sleep = (ms) => new Promise(r => setTimeout(r, ms));
+
+/* ------------------------------------------------------------------ the chat, tokenized offline with Qwen3.5 0.8B's tokenizer
+   (re-checked against the live tokenizer at start-up when the model is running) */
+const DATA = {"system": "You are a helpful assistant. Answer briefly.", "question": "Remind me, what is my dog's name? Answer in a few words.", "qtokens": 17, "base": 43, "messages": [{"role": "user", "text": "Hi! Quick intro: my dog is called Biscuit, and I'm planning a weekend trip.", "pieces": ["Hi", "!", " Quick", " intro", ":", " my", " dog", " is", " called", " B", "isc", "uit", ",", " and", " I", "'m", " planning", " a", " weekend", " trip", "."], "cost": 26}, {"role": "assistant", "text": "Nice to meet you both! Where are you thinking of going?", "pieces": ["Nice", " to", " meet", " you", " both", "!", " Where", " are", " you", " thinking", " of", " going", "?"], "cost": 18}, {"role": "user", "text": "Somewhere by the sea, about two hours' drive, with dog-friendly walks.", "pieces": ["Som", "ewhere", " by", " the", " sea", ",", " about", " two", " hours", "'", " drive", ",", " with", " dog", "-friendly", " walks", "."], "cost": 22}, {"role": "assistant", "text": "A coastal town works well. Look for beaches that allow dogs out of season, and cliff paths.", "pieces": ["A", " coastal", " town", " works", " well", ".", " Look", " for", " beaches", " that", " allow", " dogs", " out", " of", " season", ",", " and", " cliff", " paths", "."], "cost": 25}, {"role": "user", "text": "The forecast says rain. What should I pack?", "pieces": ["The", " forecast", " says", " rain", ".", " What", " should", " I", " pack", "?"], "cost": 15}, {"role": "assistant", "text": "A waterproof jacket, spare socks, a towel for the car and a warm layer for the evenings.", "pieces": ["A", " waterproof", " jacket", ",", " spare", " socks", ",", " a", " towel", " for", " the", " car", " and", " a", " warm", " layer", " for", " the", " evenings", "."], "cost": 25}, {"role": "user", "text": "Any tips for finding a place to stay?", "pieces": ["Any", " tips", " for", " finding", " a", " place", " to", " stay", "?"], "cost": 14}, {"role": "assistant", "text": "Filter for pet-friendly listings, check for a cleaning fee, and ask whether dogs can stay alone in the room.", "pieces": ["Filter", " for", " pet", "-friendly", " listings", ",", " check", " for", " a", " cleaning", " fee", ",", " and", " ask", " whether", " dogs", " can", " stay", " alone", " in", " the", " room", "."], "cost": 28}, {"role": "user", "text": "What about food on the road?", "pieces": ["What", " about", " food", " on", " the", " road", "?"], "cost": 12}, {"role": "assistant", "text": "Bring water and a bowl, some snacks, and plan a stop every ninety minutes for a stretch.", "pieces": ["Bring", " water", " and", " a", " bowl", ",", " some", " snacks", ",", " and", " plan", " a", " stop", " every", " ninety", " minutes", " for", " a", " stretch", "."], "cost": 25}, {"role": "user", "text": "Is it worth booking dinner in advance?", "pieces": ["Is", " it", " worth", " booking", " dinner", " in", " advance", "?"], "cost": 13}, {"role": "assistant", "text": "On a weekend, yes. Pubs with gardens are often dog-friendly, but call ahead to check.", "pieces": ["On", " a", " weekend", ",", " yes", ".", " P", "ubs", " with", " gardens", " are", " often", " dog", "-friendly", ",", " but", " call", " ahead", " to", " check", "."], "cost": 26}, {"role": "user", "text": "Last thing: any idea for a rainy afternoon?", "pieces": ["Last", " thing", ":", " any", " idea", " for", " a", " rainy", " afternoon", "?"], "cost": 15}, {"role": "assistant", "text": "Try a covered market, a seaside cafe, or a long walk in good boots. The beach is lovely in the rain.", "pieces": ["Try", " a", " covered", " market", ",", " a", " seaside", " cafe", ",", " or", " a", " long", " walk", " in", " good", " boots", ".", " The", " beach", " is", " lovely", " in", " the", " rain", "."], "cost": 30}]};
+
+/* ------------------------------------------------------------------ log: console, plus a file via the bridge */
+let runId = null, logChain = Promise.resolve(), t0 = 0;
+function log(kind, msg) {
+  if (!runId) return;
+  const line = `+${((performance.now() - t0) / 1000).toFixed(1).padStart(6)} s  ${kind.padEnd(8)} ${String(msg).replace(/\n/g, " | ")}`;
+  console.log(line);
+  const body = JSON.stringify({ run: runId, line });
+  logChain = logChain.then(() => fetch(CFG.base + "/log", { method: "POST", body })).catch(() => {});
+}
+
+/* ------------------------------------------------------------------ layout: one side per screen */
+function layout() {
+  const segs = (window.viewport && window.viewport.segments) ||
+               (window.getWindowSegments && window.getWindowSegments()) || null;
+  const root = document.documentElement.style;
+  if (segs && segs.length === 2 && Math.abs(segs[0].top - segs[1].top) < 2) {
+    const [a, b] = segs[0].left < segs[1].left ? segs : [segs[1], segs[0]];
+    root.setProperty("--seg1", a.width + "px");
+    root.setProperty("--gap", (b.left - (a.left + a.width)) + "px");
+    root.setProperty("--seg2", b.width + "px");
+  } else {
+    const gap = CFG.gapPx ?? 2;
+    root.setProperty("--seg1", `calc(50vw - ${gap / 2}px)`);
+    root.setProperty("--gap", gap + "px");
+    root.setProperty("--seg2", `calc(50vw - ${gap / 2}px)`);
+  }
+}
+addEventListener("resize", layout); layout();
+
+/* ------------------------------------------------------------------ state */
+const S = { shown: 0, playing: false, lastK: null, asking: false };
+let qTokens = DATA.qtokens;
+
+/* ------------------------------------------------------------------ the window: keep the newest messages that fit, as a chat app does */
+const H = { angle: 180, manualUntil: 0 };
+const budget = () => Math.round(CFG.minBudget + clamp((H.angle - CFG.lo) / (CFG.hi - CFG.lo), 0, 1) * (CFG.maxBudget - CFG.minBudget));
+function windowFor(n, b) {
+  let used = DATA.base, k = n;                       // base = system prompt + question + their formatting
+  while (k > 0 && used + DATA.messages[k - 1].cost <= b) { used += DATA.messages[k - 1].cost; k--; }
+  let visible = qTokens;
+  for (let i = k; i < n; i++) visible += DATA.messages[i].pieces.length;
+  return { k, used, visible, hidden: used - visible };
+}
+
+function render() {
+  const b = budget(), n = S.shown, w = windowFor(n, b);
+  $("budget").innerHTML = `${b} <small>tokens</small>`;
+  $("net").innerHTML = `hinge <b>${Math.round(H.angle)}°</b>`;
+  $("barVis").style.width = (w.visible / b * 100) + "%";
+  $("barHid").style.width = (w.hidden / b * 100) + "%";
+  $("legend").innerHTML = `<b>${w.used}</b> tokens sent with each reply · <span class="sw" style="background:var(--dim)"></span>${w.hidden} of them hidden`;
+  const perMillion = Math.round(w.used * CFG.price);          // dollars for a million replies
+  $("cost").innerHTML = `A million replies like this: <b>$${perMillion.toLocaleString("en-US")}</b> <span style="opacity:.7">(example rate, $${CFG.price} per million tokens)</span>`;
+  const msgs = [...document.querySelectorAll("#chat .msg")];
+  msgs.forEach((m, i) => m.classList.toggle("out", i < w.k));
+  const cut = $("cut");
+  if (w.k > 0 && n > 0) {
+    cut.hidden = false;
+    cut.textContent = w.k === n ? "every message is forgotten: the model only sees the question"
+                    : w.k === 1 ? "▲ forgotten · ▼ the model still sees these"
+                    : `${w.k - 1} more message${w.k > 2 ? "s" : ""} forgotten · ▼ the model still sees these`;
+    msgs[0].after(cut);
+  } else cut.hidden = true;
+  if (S.lastK !== w.k && n === DATA.messages.length) {
+    log("WINDOW", `${b} tokens (hinge ${Math.round(H.angle)}°): keeps ${n - w.k} of ${n} messages, ${w.used} tokens; the dog's name is ${w.k === 0 ? "inside" : "OUTSIDE"} the window`);
+    S.lastK = w.k;
+    $("chat").scrollTop = 0;                         // keep the first message, and the dog's name, in view
+  }
+}
+
+/* ------------------------------------------------------------------ the hinge */
+function setAngle(a, manual) {
+  a = clamp(a, 0, 360); a = a > 180 ? 360 - a : a;
+  if (!manual && Math.abs(a - H.angle) < 3) return;              // a hand on the hinge wobbles; don't reshuffle for that
+  H.angle = a;
+  if (manual) H.manualUntil = performance.now() + 10000;
+  $("slider").value = H.angle; $("sliderVal").textContent = Math.round(H.angle) + "°";
+  render();
+}
+let gotSensor = false;
+try {
+  const es = new EventSource(CFG.base + "/hinge");
+  es.onmessage = (e) => { const a = parseFloat(e.data); if (isNaN(a)) return; gotSensor = true; if (performance.now() >= H.manualUntil) setAngle(a, false); };
+  es.onerror = () => { if (!gotSensor) { es.close(); $("tune").classList.add("show"); } };
+} catch { $("tune").classList.add("show"); }
+setTimeout(() => { if (!gotSensor) $("tune").classList.add("show"); }, 2500);
+$("slider").oninput = (e) => setAngle(+e.target.value, true);
+addEventListener("keydown", (e) => {
+  if (e.key === "ArrowLeft") setAngle(H.angle - 10, true);
+  else if (e.key === "ArrowRight") setAngle(H.angle + 10, true);
+  else if (e.key === "Home") setAngle(0, true);
+  else if (e.key === "End") setAngle(180, true);
+  else if ((e.key === "a" || e.key === "A") && !$("ask").disabled) ask();
+});
+
+/* ------------------------------------------------------------------ the model */
+const LLM = { ok: false, name: "", tps: null, checked: false };
+function setBadge() {
+  const b = $("model");
+  if (LLM.ok) { b.className = "badge live"; b.textContent = `🧠 ${LLM.name}` + (LLM.tps ? ` · ${LLM.tps.toFixed(1)} tok/s` : "") + " · on-device"; }
+  else { b.className = "badge warn"; b.textContent = "📜 no model: recorded answers"; }
+}
+async function post(path, body) {
+  const r = await fetch(CFG.base + path, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body), signal: AbortSignal.timeout(30000) });
+  if (!r.ok) throw new Error(path + " HTTP " + r.status);
+  return r.json();
+}
+// Re-measure every count with the live tokenizer and chat template, so the meters are this model's real numbers.
+async function checkTokens() {
+  const ntok = async (t) => (await post("/tokenize", { content: t })).tokens.length;
+  const tmpl = async (m) => (await post("/apply-template", { messages: m, chat_template_kwargs: { enable_thinking: false } })).prompt;
+  const sys = { role: "system", content: DATA.system }, q = { role: "user", content: DATA.question };
+  const base = await ntok(await tmpl([sys, q]));
+  let same = base === DATA.base && (await ntok(DATA.question)) === DATA.qtokens;
+  for (const m of DATA.messages) {
+    const cost = (await ntok(await tmpl([sys, { role: m.role, content: m.text }, q]))) - base;
+    const n = await ntok(m.text);
+    if (cost !== m.cost || n !== m.pieces.length) same = false;
+  }
+  return same;
+}
+async function probeModel() {
+  if (CFG.scripted) return setBadge();
+  try {
+    const j = await (await fetch(CFG.base + "/v1/models", { signal: AbortSignal.timeout(4000) })).json();
+    LLM.name = (j.data && j.data[0] && j.data[0].id || "local model").split("/").pop().replace(/\.gguf$/i, "");
+    LLM.ok = true;
+  } catch { LLM.ok = false; }
+  setBadge();
+  if (LLM.ok) {
+    try { LLM.checked = await checkTokens(); $("tokcheck").textContent = LLM.checked ? "✓ counts match the live tokenizer" : "⚠ counts differ from the live tokenizer"; }
+    catch { $("tokcheck").textContent = "⚠ could not check token counts"; }
+  } else $("tokcheck").textContent = "counts from Qwen3.5 0.8B's tokenizer";
+}
+probeModel();
+
+/* ------------------------------------------------------------------ playback: the chat arrives, token by token */
+function addMessage(m, i) {
+  const el = document.createElement("div");
+  el.className = "msg " + m.role + (i === 0 ? " first" : "");
+  el.innerHTML = `<span class="who2"></span><span class="body"></span>`;
+  el.querySelector(".who2").textContent = m.role === "user" ? "you" : "assistant";
+  $("chat").appendChild(el);
+  return el;
+}
+async function play() {
+  S.playing = true; S.shown = 0; S.lastK = null;
+  $("chat").innerHTML = `<div id="cut" hidden></div>`;
+  $("ask").disabled = true; $("answer").className = ""; $("answer").innerHTML = "";
+  runId = "context-" + new Date().toISOString().replace(/[:.]/g, "-"); t0 = performance.now();
+  log("START", `${LLM.ok ? "model " + LLM.name + (LLM.checked ? ", token counts checked live" : "") : "no model: recorded answers"}; ` +
+    `${DATA.messages.length} messages, ${DATA.base + DATA.messages.reduce((s, m) => s + m.cost, 0)} tokens in all; window ${budget()} tokens (hinge ${Math.round(H.angle)}°)`);
+  $("status").textContent = "playing the chat";
+  for (let i = 0; i < DATA.messages.length; i++) {
+    const m = DATA.messages[i], el = addMessage(m, i), body = el.querySelector(".body");
+    S.shown = i + 1; render();
+    for (let k = 0; k < m.pieces.length; k++) {
+      const t = document.createElement("span");
+      t.className = "t";
+      t.textContent = m.pieces[k];
+      if (i === 0 && /^(\s?B|isc|uit)$/.test(m.pieces[k]) && m.pieces.slice(Math.max(0, k - 1), k + 2).join("").includes("isc")) {
+        t.classList.add("fact");
+        let word = body.lastElementChild;
+        if (!word || !word.classList.contains("factword")) { word = document.createElement("span"); word.className = "factword"; body.appendChild(word); }
+        word.appendChild(t);
+      } else body.appendChild(t);
+      $("chat").scrollTop = $("chat").scrollHeight;
+      await sleep(CFG.tokenMs);
+    }
+    log("MESSAGE", `${i + 1} ${m.role}: ${m.pieces.length} tokens (+${m.cost - m.pieces.length} formatting): ${m.text}`);
+    await sleep(CFG.pauseMs);
+  }
+  S.playing = false;
+  $("status").textContent = "fold the hinge, then ask";
+  $("ask").disabled = false;
+  render();
+  $("chat").scrollTop = 0;
+}
+
+/* ------------------------------------------------------------------ the payoff: ask about the first thing you said */
+const RECORDED = { in: "Biscuit", out: "Bella" };   // from a test run on a laptop with the same model, 3 times each
+async function ask() {
+  if (S.asking) return;
+  S.asking = true; $("ask").disabled = true;
+  const b = budget(), w = windowFor(DATA.messages.length, b), factIn = w.k === 0;
+  const kept = DATA.messages.slice(w.k).map(m => ({ role: m.role, content: m.text }));
+  log("ASK", `window ${b} tokens (hinge ${Math.round(H.angle)}°): sending ${kept.length} of ${DATA.messages.length} messages, ${w.used} tokens by our count; the dog's name is ${factIn ? "inside" : "OUTSIDE"} the window`);
+  const box = $("answer");
+  box.className = "show"; box.innerHTML = `<span class="verdict">asking…</span><span class="txt">…</span>`;
+  let text = "", src = "";
+  if (LLM.ok) {
+    try {
+      const r = await post("/v1/chat/completions", {
+        messages: [{ role: "system", content: DATA.system }, ...kept, { role: "user", content: DATA.question }],
+        max_tokens: 24, temperature: 0.3, cache_prompt: true, chat_template_kwargs: { enable_thinking: false },
+      });
+      text = (r.choices[0].message.content || "").replace(/<think>[\s\S]*?(<\/think>|$)/g, "").trim();
+      const tm = r.timings || {};
+      if (tm.predicted_per_second) { LLM.tps = tm.predicted_per_second; setBadge(); }
+      const reported = (tm.prompt_n ?? 0) + (tm.cache_n ?? 0);
+      log("CHECK", `model reports ${reported} prompt tokens; our count was ${w.used} (${reported === w.used ? "match" : "differs by " + (reported - w.used)})`);
+      src = `live answer from ${LLM.name} · ${reported} tokens sent`;
+    } catch (e) { log("MODEL", "failed: " + e.message); }
+  }
+  if (!text) { text = factIn ? RECORDED.in : RECORDED.out; src = "recorded answer from a test run (no model running)"; }
+  const v = /biscuit/i.test(text) ? ["ok", "remembered"]
+          : /(don'?t|do not) know|not sure|didn'?t (say|tell|mention)|haven'?t (said|told|mentioned)|no (information|idea)|can'?t (tell|know|recall)/i.test(text) ? ["unsure", "doesn't know"]
+          : ["bad", "made it up"];
+  box.className = "show " + v[0];
+  box.innerHTML = `<span class="verdict"></span><span class="txt"></span><span class="src"></span>`;
+  box.querySelector(".verdict").textContent = v[1] + (factIn ? " · the name was in its window" : " · the name had fallen out of its window");
+  box.querySelector(".txt").textContent = text;
+  box.querySelector(".src").textContent = src;
+  log("ANSWER", `${v[1]}: ${text} (${src})`);
+  S.asking = false; $("ask").disabled = false;
+}
+$("ask").onclick = ask;
+$("go").onclick = () => { $("overlay").classList.add("hide"); play(); };
+setAngle(180, false);
+</script>
+</body>
+</html>
