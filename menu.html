@@ -22,6 +22,16 @@
   h2 { font-size: 15px; color: var(--dim); font-weight: 600; text-transform: uppercase; letter-spacing: .06em; margin: 26px 0 10px; }
   ul.how { color: var(--dim); line-height: 1.6; padding-left: 18px; margin: 0; font-size: 14px; }
   code { font: 13px ui-monospace, Menlo, monospace; color: var(--ink); }
+  /* spread across both screens: one column per screen, so nothing sits in the hinge */
+  @media (min-width: 700px) {
+    body { display: block; padding: 10px 0; }
+    main { width: 100%; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); column-gap: 64px; row-gap: 8px; align-content: start; padding: 0 16px; }
+    h1 { font-size: 22px; margin: 0; align-self: center; }
+    p.lead { font-size: 13px; margin: 0; }
+    a.demo { margin: 0; padding: 8px 10px; gap: 10px; grid-template-columns: 30px 1fr auto; }
+    .ic { font-size: 20px; } .t { font-size: 15px; } .d { font-size: 12px; line-height: 1.3; margin-top: 1px; }
+    h2, ul.how { grid-column: 1; margin-bottom: 0; } h2 { margin-top: 6px; }
+  }
 </style>
 </head>
 <body>
@@ -62,5 +72,10 @@
     <li>Pages with <b>model</b> fall back to recorded or scripted content when llama-server is not running, and say so on the badge.</li>
   </ul>
 </main>
+<script>
+// Pass the hinge width (?gap=) on to whichever demo is picked.
+const gap = new URLSearchParams(location.search).get("gap");
+if (gap !== null) for (const a of document.querySelectorAll("a.demo")) a.href = a.getAttribute("href") + "?gap=" + encodeURIComponent(gap);
+</script>
 </body>
 </html>

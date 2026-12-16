@@ -93,6 +93,27 @@
   #tune.show { display: block; }
   #tune input { vertical-align: middle; width: 200px; }
   @media (max-height: 640px) { #q { font-size: 21px; } .slot { height: 42px; font-size: 17px; } .tile { min-height: 50px; font-size: 16px; } #left { gap: 10px; } }
+  /* a short screen, such as the Duo with its browser bar and large system text */
+  @media (max-height: 560px) {
+    .pane { padding: 8px 14px 6px; }
+    .icon { width: 32px; height: 32px; font-size: 17px; }
+    .who { font-size: 17px; } .who small { font-size: 11px; }
+    #net { top: 8px; right: 14px; font-size: 10px; }
+    #left { gap: 6px; justify-content: safe center; }
+    #q { font-size: 17px; }
+    #board { gap: 4px; }
+    .slot { height: auto; min-height: 34px; font-size: 15px; padding: 1px 10px; }
+    .slot .n { font-size: 17px; }
+    #note { font-size: 10px; line-height: 1.3; }
+    #right { gap: 6px; justify-content: safe center; padding-top: 4px; }
+    #tiles { gap: 5px; }
+    .tile { min-height: 40px; font-size: 14px; line-height: 1.2; padding: 3px 10px; }
+    .tile small { font-size: 10px; line-height: 1.2; }
+    #strikes, #score { font-size: 19px; } #found { font-size: 12px; }
+    footer { margin-top: 4px; font-size: 10px; } .badge { padding: 2px 8px; }
+    #tune { margin-top: 4px; padding: 2px 10px; font-size: 10px; }
+    #tune .keys { display: none; }
+  }
 </style>
 </head>
 <body>
@@ -115,7 +136,7 @@
       <div id="tiles" class="waiting"></div>
       <div id="controls"><span id="strikes"></span><span id="found"></span><span id="score"></span></div>
     </div>
-    <div id="tune">hinge <input type="range" id="slider" min="0" max="180" value="180"> <span id="sliderVal">180°</span><br>keys: ← → hinge · Home shut · End open</div>
+    <div id="tune">hinge <input type="range" id="slider" min="0" max="180" value="180"> <span id="sliderVal">180°</span><span class="keys"><br>keys: ← → hinge · Home shut · End open</span></div>
     <footer><span>open the hinge for wilder answers</span><span></span></footer>
   </section>
 </div>
@@ -190,8 +211,23 @@ function setAngle(a, manual) {
   $("net").innerHTML = `hinge <b>${Math.round(H.angle)}°</b> · temperature <b>${CFG.tMin}–${tMax()}</b>`;
 }
 let gotSensor = false;
+// The hinge stream is open only while the tab is showing: a browser allows six connections to one server,
+// so background tabs holding a stream each would stall every page opened after them.
+function hingeStream(url) {
+  const s = { onmessage: null, onerror: null, done: false, src: null, close() { this.done = true; sync(); } };
+  const sync = () => {
+    if (s.done || document.hidden) { if (s.src) s.src.close(); s.src = null; return; }
+    if (s.src) return;
+    s.src = new EventSource(url);
+    s.src.onmessage = (e) => s.onmessage && s.onmessage(e);
+    s.src.onerror = () => s.onerror && s.onerror();
+  };
+  addEventListener("visibilitychange", sync);
+  setTimeout(sync);
+  return s;
+}
 try {
-  const es = new EventSource(CFG.base + "/hinge");
+  const es = hingeStream(CFG.base + "/hinge");
   es.onmessage = (e) => { const a = parseFloat(e.data); if (isNaN(a)) return; gotSensor = true; if (performance.now() >= H.manualUntil) setAngle(a, false); };
   es.onerror = () => { if (!gotSensor) { es.close(); $("tune").classList.add("show"); } };
 } catch { $("tune").classList.add("show"); }
@@ -393,7 +429,7 @@ function pick(i, el) {
   x.picked = true;
   const note = document.createElement("small");
   if (x.kind === "top") {
-    el.classList.add("hit"); note.textContent = `#${x.slot + 1} · said ${x.n} times`;
+    el.classList.add("hit"); note.textContent = `#${x.slot + 1} · said ${x.n} time${x.n > 1 ? "s" : ""}`;
     R.found++; R.score += x.n;
     const slot = $("board").children[x.slot];
     slot.classList.remove("hidden"); slot.classList.add("shown");
@@ -418,7 +454,7 @@ function finish(cleared) {
     el.classList.add("done");
     if (!x.picked) {
       const note = document.createElement("small");
-      note.textContent = x.kind === "top" ? `#${x.slot + 1} · said ${x.n} times` : x.kind === "tail" ? `said ${x.n} time${x.n > 1 ? "s" : ""}` : "never said";
+      note.textContent = x.kind === "top" ? `#${x.slot + 1} · said ${x.n} time${x.n > 1 ? "s" : ""}` : x.kind === "tail" ? `said ${x.n} time${x.n > 1 ? "s" : ""}` : "never said";
       el.appendChild(note);
     }
   });

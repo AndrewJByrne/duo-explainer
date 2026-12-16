@@ -202,8 +202,23 @@ addEventListener("keyup", (e) => {
 });
 
 /* ------------------------------------------------------------------ the hinge: shut it to pause */
+// The hinge stream is open only while the tab is showing: a browser allows six connections to one server,
+// so background tabs holding a stream each would stall every page opened after them.
+function hingeStream(url) {
+  const s = { onmessage: null, onerror: null, done: false, src: null, close() { this.done = true; sync(); } };
+  const sync = () => {
+    if (s.done || document.hidden) { if (s.src) s.src.close(); s.src = null; return; }
+    if (s.src) return;
+    s.src = new EventSource(url);
+    s.src.onmessage = (e) => s.onmessage && s.onmessage(e);
+    s.src.onerror = () => s.onerror && s.onerror();
+  };
+  addEventListener("visibilitychange", sync);
+  setTimeout(sync);
+  return s;
+}
 try {
-  const es = new EventSource("/hinge");
+  const es = hingeStream("/hinge");
   es.onmessage = (e) => {
     let a = parseFloat(e.data); if (isNaN(a)) return;
     a = a > 180 ? 360 - a : a;

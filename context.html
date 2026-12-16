@@ -83,6 +83,28 @@
   #tune { align-self: center; flex: none; margin-top: 10px; background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 8px 12px; font: 12px ui-monospace, Menlo, monospace; color: var(--dim); display: none; }
   #tune.show { display: block; }
   #tune input { vertical-align: middle; width: 200px; }
+  /* a short screen, such as the Duo with its browser bar and large system text */
+  @media (max-height: 560px) {
+    .pane { padding: 8px 14px 6px; }
+    .icon { width: 32px; height: 32px; font-size: 17px; }
+    .who { font-size: 16px; line-height: 1.2; } .who small { font-size: 10px; }
+    #net { top: 8px; right: 12px; font-size: 10px; }
+    footer { margin-top: 4px; font-size: 10px; white-space: nowrap; } .badge { padding: 2px 8px; }
+    #tune { margin-top: 4px; padding: 2px 10px; font-size: 10px; }
+    .who { padding-right: 0; } .pane.b .who small { display: none; }
+    #tune .keys { display: none; }
+    #chat { gap: 6px; padding: 6px 0 4px; }
+    .msg { font-size: 12px; line-height: 1.6; padding: 4px 8px; }
+    #meters { gap: 6px; padding-top: 6px; }
+    .label { margin-bottom: 2px; font-size: 10px; }
+    .big { font-size: 24px; } .big small { font-size: 13px; }
+    .bar { height: 9px; }
+    .legend, .cost { font-size: 11px; line-height: 1.35; margin-top: 3px; }
+    #ask { padding: 7px 12px; font-size: 14px; }
+    #answer { font-size: 15px; padding: 5px 10px; }
+    #answer .verdict { font-size: 10px; margin-bottom: 2px; } #answer .src { font-size: 9px; margin-top: 2px; }
+    footer { white-space: normal; }
+  }
 </style>
 </head>
 <body>
@@ -106,7 +128,7 @@
       <button id="ask" disabled>Ask: what's my dog's name?</button>
       <div id="answer"></div>
     </div>
-    <div id="tune">hinge <input type="range" id="slider" min="0" max="180" value="180"> <span id="sliderVal">180°</span><br>keys: ← → hinge · Home shut · End open · A asks</div>
+    <div id="tune">hinge <input type="range" id="slider" min="0" max="180" value="180"> <span id="sliderVal">180°</span><span class="keys"><br>keys: ← → hinge · Home shut · End open · A asks</span></div>
     <footer><span>fold the hinge to shrink its memory</span><span id="tokcheck"></span></footer>
   </section>
 </div>
@@ -220,8 +242,23 @@ function setAngle(a, manual) {
   render();
 }
 let gotSensor = false;
+// The hinge stream is open only while the tab is showing: a browser allows six connections to one server,
+// so background tabs holding a stream each would stall every page opened after them.
+function hingeStream(url) {
+  const s = { onmessage: null, onerror: null, done: false, src: null, close() { this.done = true; sync(); } };
+  const sync = () => {
+    if (s.done || document.hidden) { if (s.src) s.src.close(); s.src = null; return; }
+    if (s.src) return;
+    s.src = new EventSource(url);
+    s.src.onmessage = (e) => s.onmessage && s.onmessage(e);
+    s.src.onerror = () => s.onerror && s.onerror();
+  };
+  addEventListener("visibilitychange", sync);
+  setTimeout(sync);
+  return s;
+}
 try {
-  const es = new EventSource(CFG.base + "/hinge");
+  const es = hingeStream(CFG.base + "/hinge");
   es.onmessage = (e) => { const a = parseFloat(e.data); if (isNaN(a)) return; gotSensor = true; if (performance.now() >= H.manualUntil) setAngle(a, false); };
   es.onerror = () => { if (!gotSensor) { es.close(); $("tune").classList.add("show"); } };
 } catch { $("tune").classList.add("show"); }
