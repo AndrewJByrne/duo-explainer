@@ -10,5 +10,5 @@ trap 'kill $LLAMA $BRIDGE 2>/dev/null; termux-wake-unlock 2>/dev/null' EXIT
 echo "loading the model..."
 until curl -s 127.0.0.1:8080/health | grep -q ok; do sleep 1; done
 echo "model ready, opening the page"
-termux-open-url "http://127.0.0.1:8765/?gap=34"
+termux-open-url "http://127.0.0.1:8765/debate?gap=34"
 wait $BRIDGE

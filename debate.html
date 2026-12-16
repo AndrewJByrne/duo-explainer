@@ -1,0 +1,534 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+<title>Debate: one tiny model, two voices</title>
+<link rel="icon" href="data:,">
+<style>
+  :root {
+    --bg: #0d1014; --panel: #141920; --ink: #e8edf2; --dim: #8a96a3; --line: #26303b;
+    --a: #5aa9ff; --b: #ffb547; --good: #6fd08c; --bad: #ff6b6b;
+    --seg1: 50vw; --gap: 0px; --seg2: 50vw;
+    font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; background: var(--bg); color: var(--ink); overflow: hidden; -webkit-tap-highlight-color: transparent; }
+  #stage { position: fixed; inset: 0; display: grid; grid-template-columns: var(--seg1) var(--gap) var(--seg2); grid-template-rows: auto minmax(0, 1fr) auto; }
+  .hinge { grid-column: 2; grid-row: 1 / 4; background: #000; }
+  .hd.a, .foot.a, .bubble.a { --me: var(--a); }
+  .hd.b, .foot.b, .bubble.b { --me: var(--b); }
+  .hd { grid-row: 1; display: flex; align-items: center; gap: 12px; padding: 18px 20px 6px; min-width: 0; }
+  .hd.a { grid-column: 1; } .hd.b { grid-column: 3; }
+  .who { font-size: 22px; font-weight: 700; color: var(--me); }
+  .who small { display: block; font-size: 13px; font-weight: 500; color: var(--dim); }
+  .icon { width: 42px; height: 42px; border-radius: 12px; background: color-mix(in srgb, var(--me) 18%, transparent); display: grid; place-items: center; font-size: 22px; }
+
+  /* one conversation down both screens: each turn is a row; A speaks on the left screen, B on the right */
+  #thread { grid-column: 1 / 4; grid-row: 2; display: grid; grid-template-columns: var(--seg1) var(--gap) var(--seg2); align-content: start; row-gap: 12px; padding: 10px 0 6px; overflow-y: auto; scrollbar-width: none; }
+  #thread::-webkit-scrollbar { display: none; }
+  .bubble { max-width: 86%; margin: 0 20px; background: var(--panel); border: 1px solid var(--line); border-left: 3px solid var(--me); border-radius: 16px; padding: 10px 14px; font-size: 19px; line-height: 1.4; transition: opacity .6s; }
+  .bubble.a { grid-column: 1; justify-self: start; border-bottom-left-radius: 4px; }
+  .bubble.b { grid-column: 3; justify-self: end; border-bottom-right-radius: 4px; }
+  .bubble .tag { display: block; font: 600 11px/1.2 ui-monospace, Menlo, monospace; color: var(--dim); margin-bottom: 4px; text-transform: uppercase; letter-spacing: .04em; }
+  .bubble.old { opacity: .55; }
+  .bubble.scripted .tag { color: var(--bad); }
+  .bubble .cursor { display: inline-block; width: 8px; height: 1em; background: var(--me); vertical-align: -2px; margin-left: 2px; animation: blink 1s steps(2) infinite; }
+  .bubble .typing { display: none; gap: 5px; padding: 8px 0 4px; }
+  .bubble .typing i { width: 8px; height: 8px; border-radius: 50%; background: var(--dim); animation: dot 1.2s infinite; }
+  .bubble .typing i:nth-child(2) { animation-delay: .2s; } .bubble .typing i:nth-child(3) { animation-delay: .4s; }
+  .bubble .txt:empty ~ .typing { display: inline-flex; }      /* three dots until the first words arrive */
+  .bubble .txt:empty ~ .cursor { display: none; }
+  @keyframes blink { 50% { opacity: 0; } }
+  @keyframes dot { 0%, 60%, 100% { opacity: .25; } 30% { opacity: 1; } }
+  .foot { grid-row: 3; padding: 10px 20px 14px; font: 12px/1.3 ui-monospace, Menlo, monospace; color: var(--dim); min-width: 0; }
+  .foot.a { grid-column: 1; display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+  .foot.b { grid-column: 3; display: flex; flex-direction: column; }
+  .foot .row { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+  .badge { padding: 5px 9px; border-radius: 8px; border: 1px solid var(--line); white-space: nowrap; user-select: none; background: transparent; color: var(--dim); font: inherit; }
+  button.badge { cursor: pointer; }
+  .badge.live { border-color: color-mix(in srgb, var(--good) 50%, transparent); color: var(--good); }
+  .badge.warn { border-color: color-mix(in srgb, var(--bad) 50%, transparent); color: var(--bad); }
+
+  #net { position: absolute; top: 18px; right: 20px; text-align: right; font: 12px/1.45 ui-monospace, Menlo, monospace; color: var(--dim); }
+  #net b { color: var(--ink); }
+  #net .bar { display: inline-block; width: 90px; height: 6px; border-radius: 3px; background: var(--line); vertical-align: middle; overflow: hidden; }
+  #net .bar i { display: block; height: 100%; transition: width .3s, background .3s; }
+
+  #overlay { position: fixed; inset: 0; display: grid; grid-template-columns: var(--seg1) var(--gap) var(--seg2); background: rgba(8,10,13,.96); z-index: 10; pointer-events: none; }
+  #overlay.hide { display: none; }
+  #overlay .card { grid-column: 1; align-self: center; justify-self: center; width: min(520px, 88%); pointer-events: auto; }
+  #overlay .card2 { grid-column: 3; align-self: center; justify-self: center; width: min(520px, 88%); pointer-events: auto; color: var(--dim); font-size: 16px; line-height: 1.5; }
+  #overlay h1 { font-size: 30px; margin: 0 0 8px; }
+  #overlay p { color: var(--dim); font-size: 16px; line-height: 1.5; margin: 0 0 14px; }
+  .topic { display: block; width: 100%; text-align: left; font: 600 16px system-ui; color: var(--dim); background: transparent; border: 1px solid var(--line); border-radius: 10px; padding: 10px 14px; margin-bottom: 8px; cursor: pointer; }
+  .topic.sel { color: var(--ink); border-color: var(--good); background: color-mix(in srgb, var(--good) 10%, transparent); }
+  .vs { font-size: 20px; color: var(--ink); line-height: 1.45; margin-bottom: 18px; }
+  .vs .a { color: var(--a); font-weight: 700; } .vs .b { color: var(--b); font-weight: 700; }
+  button.go { font: 700 18px system-ui; color: #0b0e12; background: var(--good); border: 0; border-radius: 12px; padding: 14px 22px; cursor: pointer; margin-right: 10px; margin-bottom: 10px; }
+  button.go.alt { background: transparent; color: var(--ink); border: 1px solid var(--line); }
+
+  #tune { align-self: center; flex: none; margin-top: 10px; background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 8px 12px; font: 12px ui-monospace, Menlo, monospace; color: var(--dim); display: none; }
+  #tune.show { display: block; }
+  #tune input { vertical-align: middle; width: 200px; }
+</style>
+</head>
+<body>
+<div id="stage">
+  <div class="hinge"></div>
+  <div class="hd a"><div class="icon" id="iconA">💬</div><div class="who"><span id="nameA">Side A</span><small>left screen</small></div></div>
+  <div class="hd b"><div class="icon" id="iconB">💬</div><div class="who"><span id="nameB">Side B</span><small>right screen</small></div></div>
+  <div id="net"></div>
+  <div id="thread"></div>
+  <div class="foot a"><span id="turn">pick a topic</span><span class="badge" id="model">model: checking…</span></div>
+  <div class="foot b">
+    <div id="tune">hinge <input type="range" id="slider" min="0" max="180" value="180"> <span id="sliderVal">180°</span><br>keys: ← → hinge · Home snap shut · End fully open</div>
+    <div class="row"><span id="hint">fold the hinge shut to end the debate</span><button class="badge" id="endBtn" hidden>End debate</button></div>
+  </div>
+</div>
+
+<div id="overlay"><div class="card" id="card"></div><div class="card2" id="card2"></div></div>
+
+<script>
+"use strict";
+/* ------------------------------------------------------------------ config */
+const qs = new URLSearchParams(location.search);
+const CFG = {
+  base: qs.get("llm") ?? "",            // same origin as the bridge by default
+  scripted: qs.has("scripted"),         // force the scripted exchange
+  gapPx: qs.has("gap") ? +qs.get("gap") : null,
+  turns: 6,
+  maxTokens: 90,
+  firstTokenMs: 12000,                  // give up on the model for this turn if it is this slow to start
+  totalMs: 25000,
+  closeBelow: 25,                       // degrees: below this the hinge counts as shut
+  heatLo: 25, heatHi: 165,              // heat is 0 at 25 degrees and 10 at 165 and above
+};
+
+const $ = (id) => document.getElementById(id);
+const clamp = (x, a, b) => Math.max(a, Math.min(b, x));
+const sleep = (ms) => new Promise(r => setTimeout(r, ms));
+
+/* ------------------------------------------------------------------ the topics: exactly six, and a scripted exchange for each */
+const TOPICS = [
+  { title: "Command line vs IDE",
+    a: { name: "Terminal Purist", icon: "🖥️", blurb: "a terminal purist who loves the command line, shell pipelines and keyboard-only workflows", stance: "the command line beats any IDE", points: ["pipes and scripts can automate anything", "it is fast, light and works over SSH on any machine", "keyboard-only is faster than reaching for the mouse"] },
+    b: { name: "IDE Power User", icon: "🧩", blurb: "an IDE power user who loves debuggers, refactoring tools and having everything in one window", stance: "an IDE beats the command line", points: ["a debugger lets you step through the bug", "refactoring and autocomplete catch mistakes instantly", "everything is in one window, so you never lose your place"] },
+    script: [
+      "Give me a blinking cursor and a pipe and I can build anything. Why would I want a window full of buttons?",
+      "Because buttons find the bug while you are still typing the grep. My debugger shows me everything at once.",
+      "A debugger is a flashlight for people who skipped the logs. My setup is simple, and it never crashes.",
+      "It never crashes because it never does anything fancy! One click and I have renamed a function across the whole project.",
+      "One sed command and so can I, and I can run it over SSH from a toaster.",
+      "Impressive, truly, but I will be eating lunch while you are still escaping that regular expression."],
+    close: ["Keep your IDE and I will keep my terminal, and we will both ship on Friday.",
+            "Fine, your pipes are neat, as long as you admit my refactor button is magic."] },
+  { title: "Write it yourself vs Let the AI write it",
+    a: { name: "Hand-Coding Craftsperson", icon: "✍️", blurb: "a hand-coding craftsperson who writes every line carefully by hand and takes pride in understanding all of it", stance: "writing code by hand beats letting an AI write it", points: ["you understand every line you wrote", "hand-written code is easier to debug and maintain", "craft and care show in the result"] },
+    b: { name: "Vibe Coder", icon: "🌊", blurb: "a vibe coder who describes what they want to an AI and ships whatever works", stance: "letting an AI write the code beats writing it by hand", points: ["AI turns an idea into working code in minutes", "you spend your time on what to build, not on typing boilerplate", "you can ask the AI to explain or fix anything"] },
+    script: [
+      "I write every line by hand because I want to understand every line. Craft takes time, and that is the point.",
+      "And I describe what I want and watch it appear. You carve; I just say make me a chair.",
+      "And when the chair collapses, do you know why? I do, because I measured twice.",
+      "If it collapses I say fix the chair, and it is fixed before your coffee cools.",
+      "Fast is not the same as good, friend. Someone still has to read that code at midnight.",
+      "Then I will ask the AI to explain it. Honestly, it is a very patient teacher."],
+    close: ["Use whatever helps, but please still read the code. Your future self is counting on it.",
+            "Okay, I will read it too, right after I ask it to summarise it. Kidding. Mostly."] },
+  { title: "Local AI vs Cloud AI",
+    a: { name: "Tiny Local Model", icon: "📱", blurb: "a tiny AI model running offline on a phone, small, quick, private and proud of it", stance: "a small model running on your own device beats a giant cloud model", points: ["it runs offline, even in airplane mode", "your data never leaves the device", "answers come instantly with no network delay"] },
+    b: { name: "Giant Datacenter Model", icon: "🗄️", blurb: "a giant AI model in a distant datacenter, enormous, very knowledgeable and a little grand", stance: "a giant cloud model beats a small local one", points: ["it has far more knowledge and reasoning power", "it can handle huge, hard tasks a phone cannot", "it is always up to date and improving"] },
+    script: [
+      "I live right here on this phone. No internet, no waiting, and your words never leave the room.",
+      "Charming! But I have billions of parameters and a building full of chips. Ask me anything, big or small.",
+      "I do not need a building. I answer in your pocket, in airplane mode, on a battery.",
+      "A battery? Dear little one, I can write a novel while you are still clearing your throat.",
+      "And I can say hello before your request has even found a cable. Fast and private beats grand and far away.",
+      "Fair, that is a very good point about the cable. I suppose we cannot both be tiny and enormous."],
+    close: ["Small, local and private: that is me, and I am happy to be small.",
+            "Big has its place, but I will admit your pocket-sized charm is hard to argue with."] },
+  { title: "Ship it now vs Polish it first",
+    a: { name: "Scrappy Founder", icon: "🚀", blurb: "a scrappy founder who believes in shipping fast, learning from users and fixing things later", stance: "it is better to ship now and improve later", points: ["real users teach you more than planning does", "speed beats perfection in a young company", "you can always fix it in the next release"] },
+    b: { name: "Meticulous Senior Engineer", icon: "🔧", blurb: "a meticulous senior engineer who believes in tests, polish and doing it properly", stance: "it is better to polish it properly before shipping", points: ["bugs shipped to users cost trust", "tests and polish save time later", "a solid first impression is hard to repeat"] },
+    script: [
+      "Ship it today! Real users teach you more in an hour than a month of planning ever will.",
+      "And real users will find your bug in ten minutes. I would rather it worked properly the first time.",
+      "Properly? We might be building the wrong thing! I would rather find out fast and fix it fast.",
+      "Fix it fast with no tests? That is not moving fast, that is falling quickly.",
+      "Falling forward, my friend. A rough version in the world beats a perfect version in a folder.",
+      "Fine, but let me at least polish the one button everybody will press. Just that one. Please."],
+    close: ["Ship small, learn quickly, and yes, fine, I will add one test.",
+            "Ship it, then, but I am putting one very small, very neat test next to it."] },
+  { title: "Paper notebook vs Note-taking app",
+    a: { name: "1986 Engineering Student", icon: "📓", blurb: "an engineering student in 1986 who takes notes in a paper notebook with a pencil and owns a slide rule", stance: "a paper notebook beats a note-taking app", points: ["paper never runs out of battery", "writing by hand helps you remember", "a notebook has no notifications to distract you"] },
+    b: { name: "2026 Engineering Student", icon: "📲", blurb: "an engineering student in 2026 who takes notes in an app with search, sync and tags", stance: "a note-taking app beats a paper notebook", points: ["notes are searchable in a second", "they sync to every device and never get lost", "you can add links, images and tags"] },
+    script: [
+      "My paper notebook never runs out of battery, and the page I need is always exactly where I left it.",
+      "Mine searches every note in a second and syncs to all my devices. Can your notebook find the word thermodynamics?",
+      "It can if I turn the pages, and writing by hand means I actually remember it. Pencil, paper and a very sharp slide rule.",
+      "A slide rule! My app has a calculator, a timer and a very polite reminder to go to bed.",
+      "A reminder? My notebook cannot nag me, and honestly, that is a feature.",
+      "Okay, that is fair. Though I have never once left my notes on a bus seat."],
+    close: ["Keep your app and I will keep my pencil. See you in the library.",
+            "Pencil and pixels both work. I will just photograph your notebook and search it later."] },
+  { title: "Cat vs Dog as the best coding companion",
+    a: { name: "Cat", icon: "🐱", blurb: "a cat who believes it is the best coding companion: it sits on the warm laptop, loves a quiet room and quietly judges bugs", stance: "a cat is the best coding companion", points: ["cats keep the room quiet and calm", "a cat on the warm laptop keeps you at your desk", "cats judge bugs silently and never interrupt"] },
+    b: { name: "Dog", icon: "🐶", blurb: "a dog who believes it is the best coding companion: loyal, cheerful and always ready for a break and a walk", stance: "a dog is the best coding companion", points: ["dogs are loyal and cheer you on", "dogs make you take healthy breaks and walks", "a dog is thrilled when the build passes"] },
+    script: [
+      "Obviously the best coding companion is a cat. I sit on the warm laptop, keep things quiet, and judge your bugs in silence.",
+      "Silence? I bring joy! I wag, I listen, and I am always ready for a walk when the code gets scary.",
+      "A walk is just a bug you have given up on. I prefer to sit on your keyboard until the error goes away.",
+      "That is the keyboard you were typing on! I would never sit on your work. I would bring you a stick.",
+      "I walked across it once and it was the best commit of the week. Cats make purr-fect pair programmers.",
+      "Okay, that was a good pun. But who is waiting at the door when you finally ship? Me. Wagging."],
+    close: ["Fine, the dog is lovely. But the cat is still sitting on the warm laptop.",
+            "Cat or dog, we both love you and your very good code. Now, is it walk time?"] },
+];
+const DEFAULT_TOPIC = 2;                 // "Local AI vs Cloud AI"
+
+/* ------------------------------------------------------------------ the heat: the hinge angle sets how fiery they sound */
+const HEAT_WORDS = [                    // phrased as how to speak, with no numbers and nothing the model would quote back
+  [0, 2, "calm, polite and dry, with understated humour"],
+  [3, 4, "friendly and a little animated"],
+  [5, 6, "lively and confident, with a playful tease"],
+  [7, 8, "passionate and punchy, with bold claims"],
+  [9, 10, "loud and theatrical, with grand exclamations and dramatic flourishes, but still friendly"],
+];
+const H = { angle: 180, manualUntil: 0 };
+const heat = () => clamp((H.angle - CFG.heatLo) / (CFG.heatHi - CFG.heatLo), 0, 1);
+const heat10 = () => Math.round(heat() * 10);
+const heatWords = (n) => HEAT_WORDS.find(([lo, hi]) => n >= lo && n <= hi)[2];
+const temperature = () => +(0.6 + 0.3 * heat()).toFixed(2);        // a little more daring as the hinge opens
+
+/* ------------------------------------------------------------------ full log: console, plus a file via the bridge */
+let runId = null, logChain = Promise.resolve();
+function log(kind, msg) {
+  if (!runId) return;
+  const secs = D.t0 ? ((performance.now() - D.t0) / 1000).toFixed(1) : "0.0";
+  const line = `+${secs.padStart(6)} s  ${kind.padEnd(8)} ${String(msg).replace(/\n/g, " | ")}`;
+  console.log(line);
+  const body = JSON.stringify({ run: runId, line });
+  logChain = logChain.then(() => fetch(CFG.base + "/log", { method: "POST", body })).catch(() => {});
+}
+
+/* ------------------------------------------------------------------ layout: one side per screen */
+function layout() {
+  const segs = (window.viewport && window.viewport.segments) ||
+               (window.getWindowSegments && window.getWindowSegments()) || null;
+  const root = document.documentElement.style;
+  if (segs && segs.length === 2 && Math.abs(segs[0].top - segs[1].top) < 2) {
+    const [a, b] = segs[0].left < segs[1].left ? segs : [segs[1], segs[0]];
+    root.setProperty("--seg1", a.width + "px");
+    root.setProperty("--gap", (b.left - (a.left + a.width)) + "px");
+    root.setProperty("--seg2", b.width + "px");
+  } else {
+    const gap = CFG.gapPx ?? 2;
+    root.setProperty("--seg1", `calc(50vw - ${gap / 2}px)`);
+    root.setProperty("--gap", gap + "px");
+    root.setProperty("--seg2", `calc(50vw - ${gap / 2}px)`);
+  }
+}
+addEventListener("resize", layout); layout();
+
+/* ------------------------------------------------------------------ debate state */
+let D = { running: false };
+
+/* ------------------------------------------------------------------ the hinge */
+function drawHeat() {
+  const h = heat10(), col = h >= 7 ? "var(--bad)" : h >= 4 ? "var(--b)" : "var(--good)";
+  $("net").innerHTML = `hinge <b>${Math.round(H.angle)}°</b> · heat <b>${h}/10</b><br>` +
+    `<span class="bar"><i style="width:${h * 10}%;background:${col}"></i></span>`;
+}
+function setAngle(a, manual) {
+  a = clamp(a, 0, 360); H.angle = a > 180 ? 360 - a : a;
+  if (manual) H.manualUntil = performance.now() + 10000;            // a hand on the slider beats the sensor for a while
+  $("slider").value = H.angle; $("sliderVal").textContent = Math.round(H.angle) + "°";
+  drawHeat();
+  if (D.running && !D.ending) {
+    if (H.angle >= 40) D.armed = true;                               // it has to have been open before it can snap shut
+    else if (H.angle < CFG.closeBelow && D.armed) endDebate("hinge shut");
+  }
+}
+let gotSensor = false;
+try {
+  const es = new EventSource(CFG.base + "/hinge");
+  es.onmessage = (e) => { const a = parseFloat(e.data); if (isNaN(a)) return; gotSensor = true; if (performance.now() >= H.manualUntil) setAngle(a, false); };
+  es.onerror = () => { if (!gotSensor) { es.close(); $("tune").classList.add("show"); } };
+} catch { $("tune").classList.add("show"); }
+setTimeout(() => { if (!gotSensor) $("tune").classList.add("show"); }, 2500);
+$("slider").oninput = (e) => setAngle(+e.target.value, true);
+addEventListener("keydown", (e) => {
+  if (e.key === "ArrowLeft") setAngle(H.angle - 10, true);
+  else if (e.key === "ArrowRight") setAngle(H.angle + 10, true);
+  else if (e.key === "Home") setAngle(0, true);                      // the keyboard version of snapping it shut
+  else if (e.key === "End") setAngle(180, true);
+  else if (/^[1-6]$/.test(e.key) && picking) pickTopic(+e.key - 1);
+});
+$("endBtn").onclick = () => endDebate("button");
+setAngle(180, false);
+
+/* ------------------------------------------------------------------ the model: one instance, two system prompts */
+const LLM = { ok: false, name: "", tps: null };
+async function probeModel() {
+  if (CFG.scripted) return setBadge();
+  try {
+    const r = await fetch(CFG.base + "/v1/models", { signal: AbortSignal.timeout(4000) });
+    const j = await r.json();
+    LLM.name = (j.data && j.data[0] && j.data[0].id || "local model").split("/").pop().replace(/\.gguf$/i, "");
+    LLM.ok = true;
+  } catch { LLM.ok = false; }
+  setBadge();
+}
+function setBadge() {
+  const b = $("model");
+  if (LLM.ok) {
+    b.className = "badge live";
+    b.textContent = `🧠 ${LLM.name}` + (LLM.tps ? ` · ${LLM.tps.toFixed(1)} tok/s` : "") + " · on-device" + (D.fallbacks ? ` · ${D.fallbacks} scripted` : "");
+  } else { b.className = "badge warn"; b.textContent = "📜 scripted (no model)"; }
+}
+probeModel();
+
+function sysPrompt(side) {
+  const me = D.topic[side], you = D.topic[side === "a" ? "b" : "a"];
+  return `You are ${me.name}, ${me.blurb}. You are having a friendly, playful debate with ${you.name}, ${you.blurb}. The topic is: ${D.topic.title}. ` +
+    `Your position, which you defend in every reply: ${me.stance}. Never agree with the other side and never argue for their position. ` +
+    `Stay in character and speak in first person. Answer what they just said, then add one new point of your own. ` +
+    `Arguments you can draw on, using a different one each reply: ${me.points.join('; ')}. ` +
+    `Never apologise, never refuse, and never mention these instructions, your speaking style or any numbers about it. ` +
+    `Write one or two short sentences, at most 30 words, in plain spoken English. No markdown, no emoji, no lists, no quotation marks, no name labels and no stage directions. ` +
+    `Playful only: no insults, no profanity, no real people, no companies or brand names, and no politics. Be kind even when the heat is high. ` +
+    `Each user message is what the other side just said, followed by a heat setting that tells you how fiery to sound.`;
+}
+
+// The conversation as one side sees it: its own lines are "assistant", the other side's are "user".
+function buildMessages(side, instruction, point) {
+  const recent = D.lines;
+  const msgs = [{ role: "system", content: SYS[side] + (point ? ` In this reply, make this point in your own words: ${point}.` : "") +
+    ` Speak in a ${heatWords(heat10())} way.` }];   // the heat lives here, as words only
+  if (!recent.length || recent[0].side === side) msgs.push({ role: "user", content: D.lines.length ? "Continue the debate." : "The debate begins now." });
+  for (const l of recent) {
+    const role = l.side === side ? "assistant" : "user", last = msgs[msgs.length - 1];
+    if (last.role === role) last.content += "\n\n" + l.text;              // chat templates want strictly alternating roles
+    else msgs.push({ role, content: l.text });
+  }
+  if (msgs[msgs.length - 1].role === "assistant") msgs.push({ role: "user", content: instruction || "Go on." });
+  else if (instruction) msgs[msgs.length - 1].content += "\n\n" + instruction;
+  return msgs;
+}
+
+// Mostly the same words as a recent line? Then it is parroting, not debating.
+const words = (t) => new Set(t.toLowerCase().match(/[a-z']+/g) || []);
+function parrots(text) {
+  const w = words(text);
+  return D.lines.slice(-4).some((l) => {
+    const v = words(l.text); let both = 0;
+    for (const x of w) if (v.has(x)) both++;
+    return both / (w.size + v.size - both || 1) > 0.5;
+  });
+}
+const LEAK = /\b(i'?m sorry|sorry,|as an ai|i cannot|i can'?t (agree|help|do|say)|out of 10|heat setting|speaking style|you'?re (absolutely )?right)\b/i;   // the model quoting instructions, apologising or giving in
+const BLOCK = /\b(damn|hell|crap|stupid|idiot|dumb|moron|shut up|hate you|sucks?|politic\w*|election|president|government)\b/i;   // a basic backstop, not the main guardrail
+
+function tidy(t) {
+  t = t.replace(/<think>[\s\S]*?(<\/think>|$)/g, "").replace(/\p{Extended_Pictographic}|\uFE0F|\u200D/gu, "").replace(/[*_#`"“”]/g, "").replace(/\s+/g, " ").trim();
+  for (const s of ["a", "b"]) if (D.topic) {                         // drop a leading "Name:" label
+    const n = D.topic[s].name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    t = t.replace(new RegExp("^" + n + "\\s*:\\s*", "i"), "");
+  }
+  const sentences = t.match(/[^.!?]+[.!?]+/g);
+  if (sentences && sentences.length > 2) t = sentences.slice(0, 2).join("").trim();
+  return t;
+}
+
+async function stream(messages, temp, ctrl, onText) {
+  let first = setTimeout(() => ctrl.abort(), CFG.firstTokenMs);
+  const total = setTimeout(() => ctrl.abort(), CFG.totalMs);
+  let text = "";
+  try {
+    const r = await fetch(CFG.base + "/v1/chat/completions", {
+      method: "POST", headers: { "Content-Type": "application/json" }, signal: ctrl.signal,
+      body: JSON.stringify({
+        messages, stream: true, max_tokens: CFG.maxTokens, temperature: temp, top_p: 0.95, top_k: 20,
+        cache_prompt: true, chat_template_kwargs: { enable_thinking: false },
+      }),
+    });
+    if (!r.ok || !r.body) throw new Error("HTTP " + r.status);
+    const rd = r.body.getReader(), dec = new TextDecoder();
+    let buf = "";
+    for (;;) {
+      const { value, done } = await rd.read();
+      if (done) break;
+      buf += dec.decode(value, { stream: true });
+      let nl;
+      while ((nl = buf.indexOf("\n")) >= 0) {
+        const line = buf.slice(0, nl).trim(); buf = buf.slice(nl + 1);
+        if (!line.startsWith("data:")) continue;
+        const data = line.slice(5).trim();
+        if (data === "[DONE]") continue;
+        let j; try { j = JSON.parse(data); } catch { continue; }
+        const d = j.choices && j.choices[0] && j.choices[0].delta;
+        if (d && d.content) { if (first) { clearTimeout(first); first = null; } text += d.content; onText(text); }
+        if (j.timings && j.timings.predicted_per_second) { LLM.tps = j.timings.predicted_per_second; setBadge(); }
+      }
+    }
+  } catch (e) { if (!text) throw e; }               // keep whatever arrived before a timeout or an abort
+  finally { clearTimeout(first); clearTimeout(total); }
+  return text;
+}
+
+/* ------------------------------------------------------------------ bubbles and speaking */
+function bubble(side, tag) {
+  const th = $("thread");
+  [...th.children].forEach(x => x.classList.add("old"));
+  const b = document.createElement("div");
+  b.className = "bubble " + side;
+  b.style.gridRow = D.nextRow++;                      // one row per utterance, so the two screens zigzag down together
+  b.innerHTML = `<span class="tag"></span><span class="txt"></span><span class="typing"><i></i><i></i><i></i></span><span class="cursor"></span>`;
+  b.querySelector(".tag").textContent = tag;
+  th.appendChild(b);
+  const pin = () => { th.scrollTop = th.scrollHeight; };   // keep the newest line in view
+  pin();
+  return {
+    set: (t) => { b.querySelector(".txt").textContent = t; pin(); },
+    scripted: () => { b.classList.add("scripted"); b.querySelector(".tag").textContent += " · scripted line"; },
+    cut: () => (b.querySelector(".tag").textContent += " · cut short"),
+    done: () => { b.querySelector(".cursor")?.remove(); b.querySelector(".typing")?.remove(); pin(); },
+    remove: () => b.remove(),
+  };
+}
+
+// One utterance. `interruptible` turns can be cut off when the hinge snaps shut.
+async function speak(side, tag, msgs, temp, scriptedLine, interruptible) {
+  const who = D.topic[side].name;
+  const sys = msgs[0].content;
+  log("PROMPT", `to ${who} [${tag}] ${sys.slice(sys.indexOf(" In this reply") >= 0 ? sys.indexOf(" In this reply") : sys.indexOf(" Speak in a "))} | last message: ${msgs[msgs.length - 1].content}`);
+  const ui = bubble(side, tag);
+  let text = "", cut = false;
+  if (LLM.ok) {
+    for (let attempt = 1; attempt <= 2; attempt++) {              // one retry if the model leaks instructions or gives in
+      const ctrl = new AbortController();
+      if (interruptible) D.ctrl = ctrl;
+      let raw = "";
+      try { raw = await stream(msgs, temp, ctrl, (t) => ui.set(tidy(t))); }
+      catch (e) { log("MODEL", `no usable reply: ${e.message || e.name}`); }
+      cut = interruptible && D.ending && ctrl.signal.aborted;
+      text = tidy(raw);
+      if (cut || !text) break;
+      if (!LEAK.test(text) && !BLOCK.test(text) && !parrots(text)) break;
+      log(attempt === 1 ? "RETRY" : "FILTER", `rejected: ${text}`);
+      text = "";
+      if (attempt === 1 && !(interruptible && D.ending)) ui.set("");   // back to the typing dots
+      else break;
+    }
+  }
+  let source = "model";
+  if (cut) {                                          // the hinge snapped shut mid-sentence: keep what was said, or nothing
+    if (!text) { ui.remove(); log("CUT", `${who} was cut off before saying anything`); return null; }
+    ui.cut(); ui.set(text); ui.done(); source = "model, cut short";
+  } else if (!text) {                                 // scripted: typed out, and labelled as such
+    source = "scripted";
+    if (LLM.ok) { D.fallbacks++; setBadge(); }
+    if (LLM.ok) ui.scripted();                        // in scripted mode the red badge already says it
+    await sleep(700 + Math.random() * 500);          // the typing dots, like a person thinking
+    for (let k = 2; k <= scriptedLine.length; k += 2) { ui.set(scriptedLine.slice(0, k)); await sleep(40); }
+    text = scriptedLine; ui.set(text); ui.done();
+  } else { ui.set(text); ui.done(); }
+  log("SAYS", `${who} (${source}): ${text}`);
+  D.lines.push({ side, text });
+  await sleep(900);                                   // a beat so people can read it
+  return text;
+}
+
+/* ------------------------------------------------------------------ one debate */
+let SYS = {};
+function endDebate(reason) {
+  if (!D.running || D.ending) return;
+  D.ending = true;
+  log("END", `ending (${reason}), hinge ${Math.round(H.angle)}°, ${D.lines.length} lines so far`);
+  if (D.ctrl) D.ctrl.abort();
+  D.resolveEnd();
+}
+
+async function runDebate(idx) {
+  const topic = TOPICS[idx];
+  D = { running: true, ending: false, armed: H.angle >= 40, topic, idx, lines: [], nextRow: 1, peak: 0, fallbacks: 0, ctrl: null, t0: performance.now() };
+  D.endP = new Promise(r => (D.resolveEnd = r));
+  SYS = { a: sysPrompt("a"), b: sysPrompt("b") };
+  runId = "debate-" + new Date().toISOString().replace(/[:.]/g, "-");
+  for (const s of ["a", "b"]) {
+    $(s === "a" ? "nameA" : "nameB").textContent = topic[s].name;
+    $(s === "a" ? "iconA" : "iconB").textContent = topic[s].icon;
+  }
+  $("thread").innerHTML = "";
+  $("overlay").classList.add("hide"); $("endBtn").hidden = false;
+  $("hint").textContent = "fold the hinge shut to end the debate";
+  setBadge();
+  log("START", `topic ${idx + 1} "${topic.title}": ${topic.a.name} (left) vs ${topic.b.name} (right); ` +
+    `${LLM.ok ? "model " + LLM.name : "scripted lines"}; hinge ${Math.round(H.angle)}°, heat ${heat10()}/10`);
+  log("SYSTEM", `A: ${SYS.a}`);
+  log("SYSTEM", `B: ${SYS.b}`);
+
+  for (let t = 1; t <= CFG.turns && !D.ending; t++) {
+    const side = t % 2 ? "a" : "b";
+    $("turn").textContent = `turn ${t} of ${CFG.turns}`;
+    const h = heat10(), temp = temperature();
+    D.peak = Math.max(D.peak, h);
+    log("TURN", `${t}/${CFG.turns} ${topic[side].name}: hinge ${Math.round(H.angle)}°, heat ${h}/10, temperature ${temp}`);
+    const instr = t === 1 ? `Make your opening point about ${topic.title.toLowerCase()}.` : "";   // later turns: the other side's line is the whole message
+    await speak(side, `turn ${t}`, buildMessages(side, instr), temp, topic.script[t - 1], true);
+  }
+  if (!D.ending) {                                    // all turns done: wait for the hinge
+    $("turn").textContent = "all turns done";
+    $("hint").textContent = "snap the hinge shut for the closing words";
+    log("WAIT", "all turns done, waiting for the hinge to snap shut");
+    await D.endP;
+  }
+
+  $("hint").textContent = "closing words"; $("endBtn").hidden = true;
+  for (const side of ["a", "b"]) {
+    const instr = "The debate is over. Give a one-sentence closing statement that sticks to your position.";
+    await speak(side, "closing", buildMessages(side, instr), temperature(), topic.close[side === "a" ? 0 : 1], false);
+  }
+  D.running = false;
+  log("DONE", `${D.lines.length} lines, peak heat ${D.peak}/10, ${D.fallbacks} scripted fallback(s)`);
+  showOver();
+}
+
+/* ------------------------------------------------------------------ the cards: topic picker, and "Debate over" */
+let picking = false, selected = DEFAULT_TOPIC;
+function showPicker() {
+  picking = true;
+  $("overlay").classList.remove("hide");
+  $("card").innerHTML = `<h1>Debate</h1><p>One tiny model plays both sides. Open the hinge for heat, snap it shut to end it.</p>` +
+    TOPICS.map((t, i) => `<button class="topic${i === selected ? " sel" : ""}" data-i="${i}">${i + 1}. ${t.title}</button>`).join("");
+  $("card").querySelectorAll(".topic").forEach(b => (b.onclick = () => pickTopic(+b.dataset.i)));
+  drawPreview();
+}
+function drawPreview() {
+  const t = TOPICS[selected];
+  $("card2").innerHTML = `<div class="vs"><span class="a">${t.a.icon} ${t.a.name}</span><br>vs<br><span class="b">${t.b.icon} ${t.b.name}</span></div>` +
+    `<button class="go" id="start">Start the debate</button>`;
+  $("start").onclick = () => { picking = false; runDebate(selected); };
+}
+function pickTopic(i) {
+  selected = i;
+  $("card").querySelectorAll(".topic").forEach((b, k) => b.classList.toggle("sel", k === i));
+  drawPreview();
+}
+function showOver() {
+  picking = false;
+  $("overlay").classList.remove("hide");
+  $("turn").textContent = "debate over";
+  $("card").innerHTML = `<h1>Debate over</h1><p>${D.topic.title}.<br>${D.lines.length} lines, peak heat ${D.peak}/10, ` +
+    `${LLM.ok ? "voiced by " + LLM.name : "scripted lines"}.</p>`;
+  $("card2").innerHTML = `<button class="go" id="again">Debate again</button><button class="go alt" id="pick">Pick another topic</button>`;
+  $("again").onclick = () => runDebate(D.idx);
+  $("pick").onclick = () => { selected = D.idx; showPicker(); };
+}
+
+selected = clamp((+(qs.get("topic")) || DEFAULT_TOPIC + 1) - 1, 0, TOPICS.length - 1);
+showPicker();
+</script>
+<script src="/nav.js"></script>
+</body>
+</html>

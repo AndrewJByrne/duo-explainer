@@ -1,0 +1,450 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+<title>Duel: we asked the model 100 times</title>
+<link rel="icon" href="data:,">
+<style>
+  :root {
+    --bg: #0d1014; --panel: #141920; --ink: #e8edf2; --dim: #8a96a3; --line: #26303b;
+    --a: #5aa9ff; --b: #ffb547; --good: #6fd08c; --bad: #ff6b6b;
+    --seg1: 50vw; --gap: 0px; --seg2: 50vw;
+    font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; background: var(--bg); color: var(--ink); overflow: hidden; -webkit-tap-highlight-color: transparent; }
+  #stage { position: fixed; inset: 0; display: grid; grid-template-columns: var(--seg1) var(--gap) var(--seg2); }
+  .pane { position: relative; display: flex; flex-direction: column; padding: 18px 20px 14px; min-width: 0; min-height: 0; }
+  .pane.a { --me: var(--a); } .pane.b { --me: var(--b); }
+  .hinge { background: #000; }
+  header { display: flex; align-items: center; gap: 12px; }
+  .who { font-size: 22px; font-weight: 700; color: var(--me); }
+  .who small { display: block; font-size: 13px; font-weight: 500; color: var(--dim); }
+  .icon { width: 42px; height: 42px; border-radius: 12px; background: color-mix(in srgb, var(--me) 18%, transparent); display: grid; place-items: center; font-size: 22px; }
+  footer { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-top: 10px; font: 12px/1.3 ui-monospace, Menlo, monospace; color: var(--dim); }
+  .badge { padding: 5px 9px; border-radius: 8px; border: 1px solid var(--line); white-space: nowrap; user-select: none; }
+  .badge.live { border-color: color-mix(in srgb, var(--good) 50%, transparent); color: var(--good); }
+  .badge.warn { border-color: color-mix(in srgb, var(--bad) 50%, transparent); color: var(--bad); }
+  #net { position: absolute; top: 18px; right: 20px; text-align: right; font: 12px/1.45 ui-monospace, Menlo, monospace; color: var(--dim); }
+  #net b { color: var(--ink); }
+
+  /* left: the model's side */
+  #left { flex: 1; min-height: 0; display: flex; flex-direction: column; justify-content: center; gap: 16px; }
+  #q { font-size: 26px; font-weight: 750; line-height: 1.25; }
+  #count { font: 800 34px/1 ui-monospace, Menlo, monospace; }
+  #count small { font-size: 15px; font-weight: 600; color: var(--dim); }
+  #dots { display: grid; grid-template-columns: repeat(20, 1fr); gap: 5px; max-width: 400px; }
+  #dots i { aspect-ratio: 1; border-radius: 50%; background: var(--line); transition: background .2s; }
+  #dots i.got { background: var(--a); }
+  #dots i.junk { background: var(--bad); opacity: .6; }
+  #note { font: 13px/1.5 ui-monospace, Menlo, monospace; color: var(--dim); }
+  #note b { color: var(--ink); }
+  #board { display: flex; flex-direction: column; gap: 8px; }
+  #board[hidden], #asking[hidden] { display: none; }
+  .slot { display: flex; align-items: center; gap: 12px; background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 0 14px; height: 50px; font-size: 20px; font-weight: 700; }
+  .slot .k { width: 24px; text-align: center; color: var(--a); font: 800 18px ui-monospace, Menlo, monospace; }
+  .slot .ans { flex: 1; min-width: 0; }
+  .slot .ans small { display: block; font: 500 11px/1.2 ui-monospace, Menlo, monospace; color: var(--dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .slot .n { font: 800 22px ui-monospace, Menlo, monospace; color: var(--a); }
+  .slot.hidden .ans, .slot.hidden .n { visibility: hidden; }
+  .slot.hidden { background: repeating-linear-gradient(135deg, var(--panel) 0 10px, #171d25 10px 20px); }
+  .slot.shown { border-color: var(--good); animation: flip .35s; }
+  .slot.missed { opacity: .5; }
+  .slot.missed .ans, .slot.missed .n { visibility: visible; }
+  @keyframes flip { from { transform: rotateX(90deg); } to { transform: none; } }
+
+  /* right: your side */
+  #right { flex: 1; min-height: 0; display: flex; flex-direction: column; justify-content: center; gap: 14px; padding-top: 8px; }
+  #tiles { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+  .tile { position: relative; min-height: 58px; text-align: left; font: 700 18px system-ui; color: var(--ink); background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 8px 12px; cursor: pointer; transition: background .25s, border-color .25s, opacity .25s; }
+  .tile small { display: block; font: 600 11px/1.3 ui-monospace, Menlo, monospace; color: var(--dim); }
+  .tile.hit { border-color: var(--good); background: color-mix(in srgb, var(--good) 16%, var(--panel)); cursor: default; }
+  .tile.hit small { color: var(--good); }
+  .tile.miss { border-color: var(--bad); background: color-mix(in srgb, var(--bad) 12%, var(--panel)); cursor: default; }
+  .tile.miss small { color: var(--bad); }
+  .tile.done { cursor: default; }
+  .tile.done:not(.hit):not(.miss) { opacity: .6; }
+  #tiles.waiting .tile { visibility: hidden; }
+  #controls { display: flex; align-items: center; gap: 10px; }
+  #strikes { font: 800 26px system-ui; color: var(--bad); letter-spacing: 4px; }
+  #found { font: 600 14px ui-monospace, Menlo, monospace; color: var(--dim); }
+  #score { margin-left: auto; font: 800 26px ui-monospace, Menlo, monospace; }
+  #score small { font-size: 13px; color: var(--dim); font-weight: 600; }
+  #bigx { position: fixed; inset: 0; display: grid; grid-template-columns: var(--seg1) var(--gap) var(--seg2); pointer-events: none; z-index: 5; }
+  #bigx span { grid-column: 3; display: grid; place-items: center; font: 900 220px system-ui; color: var(--bad); opacity: 0; }
+  #bigx.show span { animation: x .8s; }
+  @keyframes x { 0% { opacity: 0; transform: scale(.6); } 20% { opacity: .95; transform: scale(1); } 100% { opacity: 0; } }
+
+  #overlay { position: fixed; inset: 0; display: grid; grid-template-columns: var(--seg1) var(--gap) var(--seg2); background: rgba(8,10,13,.96); z-index: 10; pointer-events: none; }
+  #overlay.hide { display: none; }
+  #overlay .card { grid-column: 1; align-self: center; justify-self: center; width: min(520px, 88%); pointer-events: auto; }
+  #overlay .card2 { grid-column: 3; align-self: center; justify-self: center; width: min(520px, 88%); pointer-events: auto; color: var(--dim); font-size: 16px; line-height: 1.5; }
+  #overlay h1 { font-size: 30px; margin: 0 0 8px; }
+  #overlay p { color: var(--dim); font-size: 16px; line-height: 1.5; margin: 0 0 14px; }
+  .qbtn { display: block; width: 100%; text-align: left; font: 600 16px system-ui; color: var(--ink); background: transparent; border: 1px solid var(--line); border-radius: 10px; padding: 10px 14px; margin-bottom: 8px; cursor: pointer; }
+  .qbtn small { color: var(--dim); font-weight: 500; }
+  #own { width: 100%; font: 16px system-ui; color: var(--ink); background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; margin-top: 6px; }
+  button.go { font: 700 18px system-ui; color: #0b0e12; background: var(--good); border: 0; border-radius: 12px; padding: 14px 22px; cursor: pointer; margin: 0 10px 10px 0; }
+  button.go.alt { background: transparent; color: var(--ink); border: 1px solid var(--line); }
+  .big { font: 800 56px/1 ui-monospace, Menlo, monospace; color: var(--ink); margin: 6px 0 12px; }
+
+  #tune { align-self: center; flex: none; margin-top: 10px; background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 8px 12px; font: 12px ui-monospace, Menlo, monospace; color: var(--dim); display: none; }
+  #tune.show { display: block; }
+  #tune input { vertical-align: middle; width: 200px; }
+  @media (max-height: 640px) { #q { font-size: 21px; } .slot { height: 42px; font-size: 17px; } .tile { min-height: 50px; font-size: 16px; } #left { gap: 10px; } }
+</style>
+</head>
+<body>
+<div id="stage">
+  <section class="pane a">
+    <header><div class="icon">🧠</div><div class="who">The model<small>asked 100 times, on this phone</small></div></header>
+    <div id="left">
+      <div id="q"></div>
+      <div id="asking"><div id="count"></div><div id="dots" style="margin-top:12px"></div></div>
+      <div id="board" hidden></div>
+      <div id="note"></div>
+    </div>
+    <footer><span id="status">pick a question</span><span class="badge" id="model">model: checking…</span></footer>
+  </section>
+  <div class="hinge"></div>
+  <section class="pane b">
+    <header><div class="icon">🙋</div><div class="who">You<small>tap the answers you think made its top five</small></div></header>
+    <div id="net"></div>
+    <div id="right">
+      <div id="tiles" class="waiting"></div>
+      <div id="controls"><span id="strikes"></span><span id="found"></span><span id="score"></span></div>
+    </div>
+    <div id="tune">hinge <input type="range" id="slider" min="0" max="180" value="180"> <span id="sliderVal">180°</span><br>keys: ← → hinge · Home shut · End open</div>
+    <footer><span>open the hinge for wilder answers</span><span></span></footer>
+  </section>
+</div>
+<div id="bigx"><span>✕</span></div>
+<div id="overlay"><div class="card" id="card"></div><div class="card2" id="card2"></div></div>
+
+<script>
+"use strict";
+/* ------------------------------------------------------------------ config */
+const qs = new URLSearchParams(location.search);
+const CFG = {
+  base: qs.get("llm") ?? "",
+  scripted: qs.has("scripted"),
+  gapPx: qs.has("gap") ? +qs.get("gap") : null,
+  asks: 100, parallel: 4, slots: 5, strikesMax: 3,
+  tiles: 10, tail: 2, minNever: 3,        // 10 tiles: the top five, up to 2 it said less often, and at least 3 it never said
+  tMin: 0.2, tMaxShut: 0.4, tMaxOpen: 1.1,
+  lo: 25, hi: 165,
+};
+const SYSTEM = "You are answering a quick survey. Answer with one to three words only. No punctuation, no explanation.";
+// Your questions, each with plausible answers to use as non-answers. Any the model actually gives are dropped.
+// Run tools/duel_record.py after editing to refresh the recorded boards.
+const QUESTIONS = [
+  { q: "Name something people take to the beach.", decoys: ["towel", "umbrella", "sunglasses", "book", "cooler", "hat", "beach ball", "chair", "swimsuit", "snacks"] },
+  { q: "Name a pet that isn't a cat or a dog.", decoys: ["guinea pig", "turtle", "parrot", "goldfish", "lizard", "ferret", "horse", "mouse", "tortoise", "frog"] },
+  { q: "Name something you do first thing in the morning.", decoys: ["make coffee", "shower", "check phone", "make bed", "eat breakfast", "stretch", "open curtains", "drink water", "feed pet", "read news"] },
+  { q: "Name something a programmer can't work without.", decoys: ["coffee", "headphones", "internet", "second monitor", "rubber duck", "debugger", "documentation", "chair", "snacks", "version control"] },
+  { q: "Name something you find in a kitchen drawer.", decoys: ["spoon", "scissors", "tape", "batteries", "rubber band", "can opener", "matches", "takeaway menu", "corkscrew", "receipts"] },
+  { q: "Name a reason you'd be late for work.", decoys: ["traffic", "overslept", "alarm", "missed bus", "flat tyre", "weather", "lost keys", "kids", "train delay", "coffee queue"] },
+];
+// Boards recorded earlier with the same model, used when no model is running (and labelled as such).
+const RECORDED = {"Name something people take to the beach.": {"when": "Qwen3.5-0.8B-GGUF:Q4_0, 2026-12-12", "answers": ["sand", "sunscreen", "sand", "sand", "sand", "sand", "sand", "sand", "sunscreen", "sand", "sand", "sand", "sunscreen", "sand\nsun\nwater", "sunscreen", "sand", "sand", "sunscreen", "sunscreen", "sand", "sunscreen", "sand", "sand", "sand", "sand", "sunscreen", "sand", "sunscreen", "sunscreen", "sunscreen", "sand", "sand", "sand", "sand", "sand", "sand", "sand", "sunscreen", "sand", "sand", "sand", "sunscreen", "sunscreen", "sand", "sand", "sand", "sand", "sunscreen", "sand", "sand", "water", "sunscreen", "sand", "sunscreen", "sand", "sand", "sand", "sand", "sand", "sand", "sand", "sand", "sand", "sand", "sand", "sand", "sunscreen", "sand", "sand", "sunscreen", "sand", "sand", "sand", "sand", "sunscreen", "sunscreen", "sand", "sand", "sand", "sunscreen", "sand", "sand", "sunscreen", "sunscreen", "sand", "sand", "sand", "sand", "sand", "sand", "sunscreen", "sand", "sand", "sand", "sunscreen", "sand", "sand", "sand", "sand", "sunscreen"]}, "Name a pet that isn't a cat or a dog.": {"when": "Qwen3.5-0.8B-GGUF:Q4_0, 2026-12-12", "answers": ["bird", "squirrel", "bird", "bird", "hamster", "cat", "rabbit", "squirrel", "cat", "cat", "cat", "fish", "hamster", "hamster", "cat", "hamster", "hamster", "cat", "cat", "cat", "hamster", "cat", "hamster", "hamster", "hamster", "bird", "cat", "fish", "fish", "cat", "hamster", "cat", "cat", "chimpanzee", "bird", "kitten", "cat", "bird", "bird", "hamster", "hamster", "hamster", "cat", "cat", "bird", "cat", "cat", "hamster", "bird", "cat", "cat", "cat", "cat", "cat", "cat", "cat", "hamster", "bird", "lizard", "cat", "bird", "cat", "bird", "bird", "hamster", "bird", "hamster", "hamster", "hamster", "cat", "hamster", "bird", "cat", "fish", "cat", "cat", "bird", "hamster", "cat", "cat", "bird", "bird", "panda", "bird", "chicken", "cat or dog", "cat", "cat", "cat", "bird", "hamster", "cat", "hamster", "hamster", "bird", "cat", "cat", "cat", "cat", "bird"]}, "Name something you do first thing in the morning.": {"when": "Qwen3.5-0.8B-GGUF:Q4_0, 2026-12-12", "answers": ["brush teeth", "brush teeth", "wake up", "Wake up", "wake up", "brush teeth", "Wake up", "wake up", "make coffee", "brush teeth", "get up", "get up", "get up", "wake up", "get ready", "wake up", "get up", "wake up", "wake up", "wake up", "wake up", "wake up", "get up", "wake up", "get dressed", "get up", "get dressed", "brush teeth", "wake up", "wake up", "brush teeth", "brush teeth", "get up", "Wake up", "wake up", "brush teeth", "wake up", "wake up", "get up", "brush teeth", "Wake up", "waking up", "Wake up", "wake up", "Wake up", "Get dressed", "wash up", "get up", "brush teeth", "wake up", "get up", "wake up", "brush teeth", "wake up", "wake up", "get up", "get ready", "wake up", "brush teeth", "Get up", "make coffee", "brush teeth", "wake up", "wake up", "wake up", "wake up", "get up", "wake up", "Wake up", "wake up", "wake up", "wake up", "brush teeth", "make coffee", "wake", "wash the dishes", "wake up", "brush teeth", "get up", "brush teeth", "wake up", "get up", "get ready to go to bed\nwake", "wake up", "get dressed", "brush teeth", "wake up", "wake up", "wake up", "Wake up", "brush teeth\nwake up\nbrush hair", "wake up", "brush teeth", "wake up", "Wake up", "wake up", "wake up", "brush teeth", "make coffee", "get up"]}, "Name something a programmer can't work without.": {"when": "Qwen3.5-0.8B-GGUF:Q4_0, 2026-12-12", "answers": ["memory", "memory\n</think>\n\nNo, I don", "memory", "memory", "code", "networking", "code", "computer memory", "memory", "code", "code", "code", "code", "computer", "memory", "code", "keyboard", "code", "code", "code", "memory", "memory", "code", "memory", "memory", "code", "memory", "code", "programmer", "code", "code", "memory", "memory", "code", "code", "memory", "code", "memory", "memory", "memory", "keyboard", "computer", "memory", "code", "code", "memory", "code", "code", "code", "memory", "memory", "memory", "memory", "compile", "memory", "compile", "compile", "code", "code", "memory", "memory", "computer", "hardware", "code", "code", "memory", "compile", "memory", "memory", "compile", "code", "memory", "security", "memory", "compilation error", "computer", "code", "code", "software", "memory", "memory", "memory", "code", "code", "code", "memory", "code", "software", "computer", "code", "code", "code", "memory", "code", "memory", "memory\nor\nsoftware", "code", "Code", "memory", "hardware"]}, "Name something you find in a kitchen drawer.": {"when": "Qwen3.5-0.8B-GGUF:Q4_0, 2026-12-12", "answers": ["knife block", "potato", "knife handle", "paper", "knife", "knife", "spoon", "knife", "knife", "crumpled paper", "knife", "knife", "knife", "knife", "cups", "spice", "knife", "knife", "knife", "bowl", "knife", "knife", "knife", "knife", "knife", "knife", "knife", "cups", "knife", "keys", "knife", "knife", "knife", "knife", "knife", "spoon", "staple", "knife", "knife", "knife handle", "knife", "knife", "key", "knife", "knife", "knife", "knife", "knife", "knife", "knife", "knife", "knife", "knife", "knife", "knife", "knife handle", "knife", "spoon", "cereal", "knife", "knife", "knife", "bottle", "knife", "cups", "knife", "knife", "knife handle", "knife", "knife", "spoon", "sticker", "knife", "knife", "knife", "knife", "cups", "knife", "knife", "knife", "knife", "knife", "knife", "knife", "knife", "knife", "knife", "sticker", "spices", "knife", "knife", "knife", "bottle", "knife handle", "spoons", "knife", "knife", "knife", "knife handle", "knife"]}, "Name a reason you'd be late for work.": {"when": "Qwen3.5-0.8B-GGUF:Q4_0, 2026-12-12", "answers": ["weather", "traffic", "driver", "traffic", "Traffic.", "traffic", "Traffic.", "no coffee.", "traffic", "Traffic", "weather", "Traffic", "driving too fast", "missing the bus", "traffic", "traffic", "Traffic", "traffic", "traffic", "traffic", "Traffic", "traffic", "Traffic.", "Traffic.", "no time", "Traffic", "traffic", "traffic", "No reason", "weather.", "Traffic.", "traffic", "Traffic", "meeting", "Traffic", "traffic", "Traffic", "delayed commute", "traffic", "traffic", "traffic", "work", "traffic", "late for work", "traffic", "traffic", "traffic", "no time", "traffic", "Traffic", "traffic", "Traffic", "traffic", "missed meeting", "Traffic", "weather", "meeting", "traffic", "traffic", "nothing", "traffic", "driving", "traffic", "traffic", "Traffic", "No way", "Traffic", "traffic", "traffic", "Traffic", "traffic", "traffic", "traffic", "traffic", "Traffic", "traffic", "tomorrow", "traffic", "traffic", "dumb", "traffic", "missing traffic", "meeting", "traffic", "missing my bus", "traffic", "Traffic", "traffic", "meeting", "traffic", "traffic", "traffic", "Work schedule", "traffic", "no time", "traffic", "No.", "No reason.", "traffic", "Traffic"]}};
+
+const $ = (id) => document.getElementById(id);
+const clamp = (x, a, b) => Math.max(a, Math.min(b, x));
+const sleep = (ms) => new Promise(r => setTimeout(r, ms));
+const cap = (s) => s.charAt(0).toUpperCase() + s.slice(1);
+const shuffle = (a) => { for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; };
+
+/* ------------------------------------------------------------------ log */
+let runId = null, logChain = Promise.resolve(), t0 = 0;
+function log(kind, msg) {
+  if (!runId) return;
+  const line = `+${((performance.now() - t0) / 1000).toFixed(1).padStart(6)} s  ${kind.padEnd(8)} ${String(msg).replace(/\n/g, " | ")}`;
+  console.log(line);
+  logChain = logChain.then(() => fetch(CFG.base + "/log", { method: "POST", body: JSON.stringify({ run: runId, line }) })).catch(() => {});
+}
+
+/* ------------------------------------------------------------------ layout */
+function layout() {
+  const segs = (window.viewport && window.viewport.segments) || (window.getWindowSegments && window.getWindowSegments()) || null;
+  const root = document.documentElement.style;
+  if (segs && segs.length === 2 && Math.abs(segs[0].top - segs[1].top) < 2) {
+    const [a, b] = segs[0].left < segs[1].left ? segs : [segs[1], segs[0]];
+    root.setProperty("--seg1", a.width + "px"); root.setProperty("--gap", (b.left - (a.left + a.width)) + "px"); root.setProperty("--seg2", b.width + "px");
+  } else {
+    const gap = CFG.gapPx ?? 2;
+    root.setProperty("--seg1", `calc(50vw - ${gap / 2}px)`); root.setProperty("--gap", gap + "px"); root.setProperty("--seg2", `calc(50vw - ${gap / 2}px)`);
+  }
+}
+addEventListener("resize", layout); layout();
+
+/* ------------------------------------------------------------------ the hinge sets how adventurous the model is */
+const H = { angle: 180, manualUntil: 0 };
+const tMax = () => +(CFG.tMaxShut + clamp((H.angle - CFG.lo) / (CFG.hi - CFG.lo), 0, 1) * (CFG.tMaxOpen - CFG.tMaxShut)).toFixed(2);
+function setAngle(a, manual) {
+  a = clamp(a, 0, 360); a = a > 180 ? 360 - a : a;
+  if (!manual && Math.abs(a - H.angle) < 3) return;
+  H.angle = a;
+  if (manual) H.manualUntil = performance.now() + 10000;
+  $("slider").value = H.angle; $("sliderVal").textContent = Math.round(H.angle) + "°";
+  $("net").innerHTML = `hinge <b>${Math.round(H.angle)}°</b> · temperature <b>${CFG.tMin}–${tMax()}</b>`;
+}
+let gotSensor = false;
+try {
+  const es = new EventSource(CFG.base + "/hinge");
+  es.onmessage = (e) => { const a = parseFloat(e.data); if (isNaN(a)) return; gotSensor = true; if (performance.now() >= H.manualUntil) setAngle(a, false); };
+  es.onerror = () => { if (!gotSensor) { es.close(); $("tune").classList.add("show"); } };
+} catch { $("tune").classList.add("show"); }
+setTimeout(() => { if (!gotSensor) $("tune").classList.add("show"); }, 2500);
+$("slider").oninput = (e) => setAngle(+e.target.value, true);
+addEventListener("keydown", (e) => {
+  if (e.target.tagName === "INPUT" && e.target.type === "text") return;
+  if (e.key === "ArrowLeft") setAngle(H.angle - 10, true);
+  else if (e.key === "ArrowRight") setAngle(H.angle + 10, true);
+  else if (e.key === "Home") setAngle(0, true);
+  else if (e.key === "End") setAngle(180, true);
+});
+setAngle(180, true); H.manualUntil = 0;
+
+/* ------------------------------------------------------------------ the model */
+const LLM = { ok: false, name: "" };
+function setBadge() {
+  const b = $("model");
+  if (LLM.ok) { b.className = "badge live"; b.textContent = `🧠 ${LLM.name} · on-device`; }
+  else { b.className = "badge warn"; b.textContent = "📜 no model: recorded boards"; }
+}
+async function probeModel() {
+  if (CFG.scripted) return setBadge();
+  try {
+    const j = await (await fetch(CFG.base + "/v1/models", { signal: AbortSignal.timeout(4000) })).json();
+    LLM.name = (j.data && j.data[0] && j.data[0].id || "local model").split("/").pop().replace(/\.gguf$/i, "");
+    LLM.ok = true;
+  } catch { LLM.ok = false; }
+  setBadge();
+}
+async function chat(system, user, temp, maxTokens) {
+  const r = await fetch(CFG.base + "/v1/chat/completions", {
+    method: "POST", headers: { "Content-Type": "application/json" }, signal: AbortSignal.timeout(60000),
+    body: JSON.stringify({ messages: [{ role: "system", content: system }, { role: "user", content: user }],
+      max_tokens: maxTokens, temperature: temp, top_p: 1, top_k: 0, cache_prompt: true, chat_template_kwargs: { enable_thinking: false } }),
+  });
+  if (!r.ok) throw new Error("HTTP " + r.status);
+  return (await r.json()).choices[0].message.content || "";
+}
+// For a question you typed: ask the model for plausible answers to use as non-answers (any it gives in the 100 are dropped later).
+async function modelDecoys(question) {
+  const raw = await chat("You list possible answers to survey questions.",
+    `List ten different possible answers to this question, one per line, one to three words each, no numbering: ${question}`, 0.9, 80);
+  return raw.split(/\n|,/).map(s => s.replace(/^[\s\d.\-*)•]+/, "").trim()).filter(Boolean);
+}
+
+/* ------------------------------------------------------------------ merging answers that mean the same thing (plain rules, no model) */
+const STOP = new Set(["a", "an", "the", "my", "your", "some", "to", "of", "his", "her", "their"]);
+function stemWord(w) {
+  if (w.length > 4 && w.endsWith("ies")) w = w.slice(0, -3) + "y";
+  else if (w.length > 4 && /(ches|shes|xes|ses|zes)$/.test(w)) w = w.slice(0, -2);
+  else if (w.length > 3 && w.endsWith("s") && !w.endsWith("ss")) w = w.slice(0, -1);
+  if (w.length > 5 && w.endsWith("ing")) { w = w.slice(0, -3); if (/([b-df-hj-np-tv-z])\1$/.test(w)) w = w.slice(0, -1); }
+  if (w.length > 3 && w.endsWith("e")) w = w.slice(0, -1);
+  return w;
+}
+function clean(raw) {
+  const t = raw.replace(/<think>[\s\S]*?(<\/think>|$)/g, " ").toLowerCase().replace(/[’']/g, "").replace(/[^a-z]+/g, " ").trim();
+  return t.split(" ").filter(w => w && !STOP.has(w)).join(" ");
+}
+const keyOf = (c) => c.split(" ").map(stemWord).join(" ");
+const isJunk = (c) => !c || c.split(" ").length > 4 || c.length > 32;
+function tally(answers) {
+  const groups = new Map();
+  let junk = 0;
+  for (const a of answers) {
+    if (isJunk(a.clean)) { junk++; continue; }
+    const k = keyOf(a.clean);
+    const g = groups.get(k) || { key: k, n: 0, forms: new Map() };
+    g.n++; g.forms.set(a.clean, (g.forms.get(a.clean) || 0) + 1);
+    groups.set(k, g);
+  }
+  const list = [...groups.values()].map(g => {
+    const forms = [...g.forms.entries()].sort((x, y) => y[1] - x[1]);
+    return { key: g.key, n: g.n, label: forms[0][0], also: forms.slice(1).map(f => f[0]) };
+  }).sort((x, y) => y.n - x.n);
+  return { list, junk };
+}
+
+/* ------------------------------------------------------------------ the tiles: top five, a couple it said less often, and some it never said */
+function buildTiles(t, decoys) {
+  const top = t.list.slice(0, CFG.slots);
+  const cutoff = top.length ? top[top.length - 1].n : 0;
+  const tail = t.list.slice(CFG.slots).filter(g => g.n < cutoff).slice(0, CFG.tail);   // ties with fifth place would be unfair
+  const said = new Set(t.list.map(g => g.key));
+  const never = [];
+  for (const d of shuffle([...decoys])) {
+    const c = clean(d);
+    if (isJunk(c)) continue;
+    const k = keyOf(c);
+    if (said.has(k) || never.some(x => x.key === k)) continue;          // the model said it after all, or a repeat
+    never.push({ key: k, n: 0, label: c });
+  }
+  const want = Math.max(CFG.minNever, CFG.tiles - top.length - tail.length);
+  const tiles = [
+    ...top.map((g, i) => ({ ...g, kind: "top", slot: i })),
+    ...tail.map(g => ({ ...g, kind: "tail" })),
+    ...never.slice(0, want).map(g => ({ ...g, kind: "never" })),
+  ];
+  return { tiles: shuffle(tiles), neverCount: Math.min(never.length, want) };
+}
+
+/* ------------------------------------------------------------------ one round */
+const R = { q: "", answers: [], board: [], tiles: [], found: 0, strikes: 0, score: 0, over: true, secs: 0 };
+
+async function play(item) {
+  const question = item.q;
+  $("overlay").classList.add("hide");
+  Object.assign(R, { q: question, answers: [], board: [], tiles: [], found: 0, strikes: 0, score: 0, over: false, secs: 0 });
+  runId = "duel-" + new Date().toISOString().replace(/[:.]/g, "-"); t0 = performance.now();
+  $("q").textContent = question;
+  $("asking").hidden = false; $("board").hidden = true; $("note").innerHTML = "";
+  $("dots").innerHTML = Array.from({ length: CFG.asks }, () => "<i></i>").join("");
+  $("tiles").className = "waiting";
+  $("tiles").innerHTML = Array.from({ length: CFG.tiles }, () => `<button class="tile"></button>`).join("");
+  $("strikes").textContent = ""; $("found").textContent = ""; $("score").innerHTML = "";
+  const dots = [...$("dots").children];
+  const useModel = LLM.ok;
+  log("START", `"${question}"; ${useModel ? "asking " + LLM.name : "recorded board"}; hinge ${Math.round(H.angle)}°, temperature ${CFG.tMin} to ${tMax()}`);
+
+  let decoys = item.decoys || [];
+  if (useModel) {
+    $("status").textContent = "asking…";
+    const decoyJob = item.decoys ? null : modelDecoys(question).catch(() => []);
+    let next = 0, done = 0;
+    const started = performance.now();
+    const worker = async () => {
+      while (next < CFG.asks) {
+        const i = next++;
+        const temp = +(CFG.tMin + Math.random() * (tMax() - CFG.tMin)).toFixed(2);
+        let raw = "";
+        try { raw = await chat(SYSTEM, question, temp, 8); } catch (e) { log("MODEL", `ask ${i + 1} failed: ${e.message}`); }
+        const c = clean(raw);
+        R.answers.push({ raw, clean: c, temp });
+        dots[done].className = isJunk(c) ? "junk" : "got";
+        done++;
+        $("count").innerHTML = `${done}<small> / ${CFG.asks} answers</small>`;
+        log("ANSWER", `#${i + 1} at temperature ${temp}: ${JSON.stringify(raw)} -> ${isJunk(c) ? "(garbled)" : c}`);
+      }
+    };
+    await Promise.all(Array.from({ length: CFG.parallel }, worker));
+    R.secs = (performance.now() - started) / 1000;
+    log("TIMING", `${CFG.asks} answers in ${R.secs.toFixed(1)} s, ${CFG.parallel} at a time`);
+    if (decoyJob) { decoys = await decoyJob; log("DECOYS", `model suggested: ${decoys.join(", ")}`); }
+  } else {
+    const rec = RECORDED[question];
+    if (!rec) { $("status").textContent = "no model running, and no recorded board for this question"; $("count").textContent = ""; $("note").textContent = "Start llama-server to ask a new question."; log("END", "no model and no recording"); return; }
+    $("status").textContent = "recorded board";
+    for (let i = 0; i < rec.answers.length; i++) {
+      const c = clean(rec.answers[i]);
+      R.answers.push({ raw: rec.answers[i], clean: c, temp: null });
+      dots[i].className = isJunk(c) ? "junk" : "got";
+      $("count").innerHTML = `${i + 1}<small> / ${CFG.asks} answers</small>`;
+      await sleep(12);
+    }
+  }
+
+  const t = tally(R.answers);
+  R.board = t.list.slice(0, CFG.slots);
+  const temps = R.answers.map(a => a.temp).filter(x => x != null);
+  $("note").innerHTML = `<b>${t.list.length}</b> different answers` + (t.junk ? ` · <b>${t.junk}</b> garbled` : "") +
+    (temps.length ? ` · temperatures ${Math.min(...temps).toFixed(2)} to ${Math.max(...temps).toFixed(2)} · ${Math.round(R.secs)} s`
+                  : ` · recorded earlier: ${RECORDED[question].when}`);
+  log("BOARD", R.board.map((g, i) => `${i + 1}. ${g.label} ${g.n}` + (g.also.length ? ` (+ ${g.also.join(", ")})` : "")).join(" · ") +
+    ` · ${t.list.length} different answers, ${t.junk} garbled`);
+
+  const built = buildTiles(t, decoys);
+  R.tiles = built.tiles;
+  log("TILES", R.tiles.map(x => `${x.label} [${x.kind === "top" ? "top five, " + x.n : x.kind === "tail" ? "said " + x.n : "never said"}]`).join(" · "));
+  if (built.neverCount < CFG.minNever) log("WARN", `only ${built.neverCount} non-answers available`);
+
+  // the model's board replaces the dots; your tiles appear on the right
+  $("asking").hidden = true; $("board").hidden = false;
+  $("board").innerHTML = R.board.map((g, i) => `<div class="slot hidden"><span class="k">${i + 1}</span><span class="ans"></span><span class="n">${g.n}</span></div>`).join("");
+  [...$("board").children].forEach((el, i) => {
+    const g = R.board[i];
+    el.querySelector(".ans").innerHTML = cap(g.label) + (g.also.length ? `<small>also: ${g.also.slice(0, 3).join(", ")}</small>` : "");
+  });
+  $("tiles").className = "";
+  $("tiles").innerHTML = "";
+  R.tiles.forEach((x, i) => {
+    const b = document.createElement("button");
+    b.className = "tile"; b.textContent = cap(x.label);
+    b.onclick = () => pick(i, b);
+    $("tiles").appendChild(b);
+  });
+  updateScore();
+  $("status").textContent = "your turn →";
+}
+
+function updateScore() {
+  $("strikes").textContent = "✕".repeat(R.strikes);
+  $("found").textContent = `${R.found} of ${R.board.length} found`;
+  $("score").innerHTML = `${R.score}<small> / 100</small>`;
+}
+function pick(i, el) {
+  const x = R.tiles[i];
+  if (R.over || x.picked) return;
+  x.picked = true;
+  const note = document.createElement("small");
+  if (x.kind === "top") {
+    el.classList.add("hit"); note.textContent = `#${x.slot + 1} · said ${x.n} times`;
+    R.found++; R.score += x.n;
+    const slot = $("board").children[x.slot];
+    slot.classList.remove("hidden"); slot.classList.add("shown");
+    log("PICK", `${x.label}: on the board at #${x.slot + 1} (${x.n}); score ${R.score}`);
+  } else {
+    el.classList.add("miss"); note.textContent = x.kind === "tail" ? `said ${x.n} time${x.n > 1 ? "s" : ""}, not top five` : "never said";
+    R.strikes++;
+    const bx = $("bigx"); bx.classList.remove("show"); void bx.offsetWidth; bx.classList.add("show");
+    log("PICK", `${x.label}: ${x.kind === "tail" ? "said " + x.n + " times but not in the top five" : "never said"}; strike ${R.strikes}`);
+  }
+  el.appendChild(note);
+  updateScore();
+  if (R.found === R.board.length) finish(true);
+  else if (R.strikes >= CFG.strikesMax) finish(false);
+}
+
+function finish(cleared) {
+  R.over = true;
+  [...$("board").children].forEach((el) => { if (el.classList.contains("hidden")) { el.classList.remove("hidden"); el.classList.add("missed"); } });
+  [...$("tiles").children].forEach((el, i) => {                      // every tile shows what the model really did
+    const x = R.tiles[i];
+    el.classList.add("done");
+    if (!x.picked) {
+      const note = document.createElement("small");
+      note.textContent = x.kind === "top" ? `#${x.slot + 1} · said ${x.n} times` : x.kind === "tail" ? `said ${x.n} time${x.n > 1 ? "s" : ""}` : "never said";
+      el.appendChild(note);
+    }
+  });
+  log("END", `${cleared ? "found all five" : "three strikes"}; found ${R.found} of ${R.board.length}, score ${R.score} out of 100`);
+  setTimeout(() => {
+    $("overlay").classList.remove("hide");
+    $("card").innerHTML = `<h1>${cleared ? "All five found!" : "Three strikes"}</h1><div class="big">${R.score}<span style="font-size:20px;color:var(--dim)"> / 100</span></div><p>${R.q}</p>`;
+    $("card2").innerHTML = `<button class="go" id="again">Ask it again</button><button class="go alt" id="pick">Pick another question</button>` +
+      `<p style="margin-top:10px">${LLM.ok ? "Asking again gives a new 100 answers. Try it with the hinge folded, then open." : "No model is running, so this replays the same recorded answers."}</p>`;
+    $("again").onclick = () => play(R.item);
+    $("pick").onclick = showPicker;
+  }, 4000);
+}
+
+/* ------------------------------------------------------------------ picker */
+function showPicker() {
+  $("overlay").classList.remove("hide");
+  $("card").innerHTML = `<h1>Duel</h1><p>We ask the model on this phone the same question 100 times. You pick its top five answers from ten, and some of the ten it never said at all.</p>` +
+    QUESTIONS.map((x, i) => `<button class="qbtn" data-i="${i}">${x.q}${!LLM.ok && !RECORDED[x.q] ? " <small>(needs the model)</small>" : ""}</button>`).join("");
+  $("card2").innerHTML = `<p>The hinge sets how adventurous the model is: folded, it plays safe; open, its answers spread out.</p>` +
+    `<input id="own" placeholder="…or type your own question, then Enter">`;
+  $("card").querySelectorAll(".qbtn").forEach(b => (b.onclick = () => { R.item = QUESTIONS[+b.dataset.i]; play(R.item); }));
+  $("own").onkeydown = (e) => { if (e.key === "Enter" && e.target.value.trim()) { R.item = { q: e.target.value.trim() }; play(R.item); } };
+}
+probeModel().then(showPicker);
+</script>
+<script src="/nav.js"></script>
+</body>
+</html>

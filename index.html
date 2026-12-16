@@ -40,6 +40,19 @@
   .badge.warn { border-color: color-mix(in srgb, var(--bad) 50%, transparent); color: var(--bad); }
   .paused { color: var(--me); }
 
+  /* the trail each packet leaves behind: a numbered ladder, drawn behind the text */
+  #trail { position: fixed; inset: 0; pointer-events: none; }
+  .trail { position: absolute; height: 0; border-top: 2px solid currentColor; opacity: .5; }
+  .pane.client .log, .pane.client #guide { margin-right: 22%; }
+  .pane.server .log, .pane.server #guide { margin-left: 22%; }
+  .trail.dim { opacity: .2; }
+  .trail.c { color: var(--client); } .trail.s { color: var(--server); }
+  .trail span { position: absolute; left: 50%; bottom: 5px; transform: translateX(-50%); white-space: nowrap; font: 600 11px/1 ui-monospace, Menlo, monospace; }
+  .trail::after { content: ""; position: absolute; right: -2px; top: -6px; border: 5px solid transparent; border-left: 9px solid currentColor; border-right: 0; }
+  .trail.rtl::after { right: auto; left: -2px; border-left: 0; border-right: 9px solid currentColor; }
+  .trail.cut::after { content: "\2715"; top: -9px; border: 0; font: 700 14px/1 system-ui; }
+  .guided #paneS footer { visibility: hidden; }
+
   /* packets fly on a layer above both panes */
   #wire { position: fixed; inset: 0; pointer-events: none; }
   .pkt { position: absolute; left: 0; top: 0; pointer-events: auto; cursor: pointer; transform: translate(-50%, -50%);
@@ -58,7 +71,8 @@
   #net .bar { display: inline-block; width: 90px; height: 6px; border-radius: 3px; background: var(--line); vertical-align: middle; overflow: hidden; }
   #net .bar i { display: block; height: 100%; background: var(--good); transition: width .3s, background .3s; }
 
-  #overlay { position: fixed; inset: 0; display: grid; grid-template-columns: var(--seg1) var(--gap) var(--seg2); background: rgba(8,10,13,.82); z-index: 10; }
+  #overlay { position: fixed; inset: 0; display: grid; grid-template-columns: var(--seg1) var(--gap) var(--seg2); background: rgba(8,10,13,.82); z-index: 10; pointer-events: none; }
+  #overlay .card { pointer-events: auto; }   /* the rest lets clicks through, so the slider works between runs */
   #overlay.hide { display: none; }
   #overlay .card { grid-column: 1; align-self: center; justify-self: center; max-width: 88%; text-align: left; }
   #overlay .card2 { grid-column: 3; align-self: center; justify-self: center; max-width: 88%; color: var(--dim); font-size: 16px; line-height: 1.5; }
@@ -67,17 +81,25 @@
   button.go { font: 700 18px system-ui; color: #0b0e12; background: var(--good); border: 0; border-radius: 12px; padding: 14px 22px; cursor: pointer; }
   #summary { color: var(--ink) !important; }
 
-  #tune { position: fixed; left: 50%; bottom: 52px; transform: translateX(-50%); background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 8px 12px; font: 12px ui-monospace, Menlo, monospace; color: var(--dim); z-index: 20; display: none; }
+  #tune { align-self: center; flex: none; margin-top: 10px; background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 8px 12px; font: 12px ui-monospace, Menlo, monospace; color: var(--dim); display: none; }
   #tune.show { display: block; }
+  #guide { flex: none; margin-top: 10px; background: var(--panel); border: 1px solid var(--me); border-radius: 12px; padding: 12px 14px; font-size: 16px; line-height: 1.45; }
+  #guide[hidden] { display: none; }
+  #guide p { margin: 0 0 10px; }
+  #guide button { font: 700 15px system-ui; border-radius: 10px; padding: 10px 16px; margin-right: 8px; cursor: pointer; border: 1px solid var(--line); background: transparent; color: var(--ink); }
+  #guide button#gSend { background: var(--me); border-color: var(--me); color: #0b0e12; }
+  .guided #tune, .guided #net { display: none; }
   #tune input { vertical-align: middle; width: 220px; }
 </style>
 </head>
 <body>
+<div id="trail"></div>
 <div id="stage">
   <section class="pane client" id="paneC">
     <header><div class="icon">📱</div><div class="who">Client<small>a browser on this phone</small></div></header>
     <div class="states"><span class="chip">TCP <b id="tcpC">CLOSED</b></span><span class="chip">TLS <b id="tlsC">—</b></span></div>
     <div class="log" id="logC"></div>
+    <div id="guide" hidden><p id="gText"></p><button id="gSend">Send it</button><button id="gLose">Lose it on the way</button></div>
     <footer><span id="clock">t = 0 ms</span><span class="badge" id="model">model: checking…</span></footer>
   </section>
   <div class="hinge"></div>
@@ -86,6 +108,7 @@
     <div id="net"></div>
     <div class="states"><span class="chip">TCP <b id="tcpS">LISTEN</b></span><span class="chip">TLS <b id="tlsS">—</b></span></div>
     <div class="log" id="logS"></div>
+    <div id="tune">hinge <input type="range" id="slider" min="0" max="180" value="180"> <span id="sliderVal">180°</span></div>
     <footer><span>tap a packet to drop it</span><span class="badge" id="airplane">✈ offline</span></footer>
   </section>
 </div>
@@ -102,8 +125,6 @@
   <div class="card2" id="card2">TCP three-way handshake,<br>then a TLS 1.3 handshake,<br>then one encrypted request.</div>
 </div>
 
-<div id="tune">hinge <input type="range" id="slider" min="0" max="180" value="180"> <span id="sliderVal">180°</span></div>
-
 <script>
 "use strict";
 /* ------------------------------------------------------------------ config */
@@ -111,7 +132,8 @@ const qs = new URLSearchParams(location.search);
 const CFG = {
   base: qs.get("llm") ?? "",          // same origin as the bridge by default
   scripted: qs.has("scripted"),      // force the fallback lines
-  simRate: +(qs.get("rate") ?? 1/12),// sim ms per real ms (1/12 = 12x slow motion)
+  guided: qs.has("guided"),          // step by step: the user sends or loses each packet
+  simRate: +(qs.get("rate") ?? (qs.has("guided") ? 0.012 : 1/12)), // sim ms per real ms (1/12 = 12x slow motion)
   maxRetries: 4,
   maxTokens: 64,
   firstTokenMs: 9000,                // give up on the model if it is this slow to start
@@ -123,6 +145,18 @@ const CFG = {
 const $ = (id) => document.getElementById(id);
 const clamp = (x, a, b) => Math.max(a, Math.min(b, x));
 const sleep = (ms) => new Promise(r => setTimeout(r, ms));
+
+/* ------------------------------------------------------------------ full log: console, plus a file via the bridge */
+let runId = null, logChain = Promise.resolve();
+function log(kind, msg) {
+  if (!runId) return;
+  const line = `t=${String(Math.round(S.simNow)).padStart(6)} ms  ${kind.padEnd(8)} ${msg.replace(/\n/g, " | ")}`;
+  console.log(line);
+  const body = JSON.stringify({ run: runId, line });
+  logChain = logChain.then(() => fetch(CFG.base + "/log", { method: "POST", body })).catch(() => {});   // in order, never blocks the demo
+}
+const netText = () => { const n = net(); return n.down ? `hinge ${Math.round(S.angle)}°, link down` : `hinge ${Math.round(S.angle)}°, one-way ${n.oneWay} ms, loss ${Math.round(n.loss * 100)}%`; };
+const states = () => `client TCP ${$("tcpC").textContent} / TLS ${$("tlsC").textContent}; server TCP ${$("tcpS").textContent} / TLS ${$("tlsS").textContent}`;
 
 /* ------------------------------------------------------------------ layout: one party per screen */
 function layout() {
@@ -144,10 +178,10 @@ function layout() {
 addEventListener("resize", layout); layout();
 
 /* ------------------------------------------------------------------ the network, driven by the hinge */
-const S = { angle: 180, running: false, narrating: false, simNow: 0, done: false };
+const S = { angle: 180, running: false, narrating: false, guiding: false, simNow: 0, done: false };
 
 function net() {
-  const a = S.angle;
+  const a = CFG.guided ? 180 : S.angle;                    // guided: nothing goes wrong unless the user chooses it
   if (a < 25) return { down: true, oneWay: 0, loss: 1, q: 0 };
   const q = clamp((a - 70) / (165 - 70), 0, 1);           // 165°+ is a perfect line, 70° is awful
   return { down: false, q, oneWay: Math.round(30 + (1 - q) * 220), loss: +(Math.pow(1 - q, 1.6) * 0.55).toFixed(2) };
@@ -209,6 +243,42 @@ const STEPS = [
 const SIDE = { [C]: { log: "logC", tcp: "tcpC", tls: "tlsC", cls: "c" }, [SV]: { log: "logS", tcp: "tcpS", tls: "tlsS", cls: "s" } };
 const other = (s) => (s === C ? SV : C);
 
+/* ------------------------------------------------------------------ guided mode: handwritten, so it is always accurate */
+const GUIDE = [
+  "Hi, I'm the browser. I want a page from this server, but first I have to say hello. I'll send a SYN with my starting number.",
+  "I'm the server, and the client's SYN just reached me. I'll answer with a SYN-ACK: \u201cI heard you, and here's my starting number.\u201d",
+  "The server's SYN-ACK arrived. I'll finish the TCP handshake and say hello securely in the same breath: an ACK plus a TLS ClientHello with my half of a key exchange.",
+  "The ClientHello reached me. I'll send back my half of the key exchange, plus a certificate to prove who I am. After this, everything is encrypted.",
+  "I checked the server's certificate and it's genuine. I'll confirm the handshake and ask for the page right away.",
+  "The request reached me. I'll send the page back, encrypted.",
+  "The page arrived. One last thing: I'll tell the server, so it can stop waiting.",
+];
+function ask(side, text, button = "Send it") {      // resolves true if the user chooses to lose the packet
+  const pane = $(side === C ? "paneC" : "paneS");
+  pane.insertBefore($("guide"), pane.querySelector("footer"));
+  if (ep.lost) { if (button !== "Send it again") text = "Something got lost on the way, but nobody has noticed yet. " + text; ep.lost = false; }
+  S.guiding = true;
+  $("gText").textContent = text; $("gSend").textContent = button; $("guide").hidden = false; $("gSend").hidden = $("gLose").hidden = false;
+  log("GUIDE", `on ${side} side: ${text}`);
+  return new Promise((res) => {
+    const pick = (lose) => { $("gSend").hidden = $("gLose").hidden = true; S.guiding = false; log("CHOICE", lose ? "lose it on the way" : button.toLowerCase()); res(lose); };
+    $("gSend").onclick = () => pick(false);
+    $("gLose").onclick = () => pick(true);
+  });
+}
+function note(side, text) {                         // guided mode: a message with no buttons
+  const pane = $(side === C ? "paneC" : "paneS");
+  pane.insertBefore($("guide"), pane.querySelector("footer"));
+  $("gText").textContent = text; $("gSend").hidden = $("gLose").hidden = true; $("guide").hidden = false;
+  log("NOTE", `on ${side} side: ${text}`);
+}
+const gated = (side, text, go) => (CFG.guided ? ask(side, text).then(go) : go(false));
+if (CFG.guided) {
+  document.body.classList.add("guided");
+  $("summary").innerHTML = "A browser and a server open a secure connection, one packet at a time.<br>We'll walk through it together. At each step, send the packet or lose it on the way.";
+  $("go").textContent = "Start";
+}
+
 /* ------------------------------------------------------------------ simulation clock: time freezes while someone talks */
 let events = [];   // {at, fn}
 function at(t, fn) { const ev = { at: t, fn, dead: false }; events.push(ev); events.sort((a, b) => a.at - b.at); return ev; }
@@ -216,11 +286,12 @@ let lastT = performance.now();
 function frame(t) {
   const dt = Math.min(100, t - lastT); lastT = t;
   const inFlight = packets.some(p => !p.gone);
-  const ff = S.running && !S.narrating && !inFlight;      // nothing on the wire: fast-forward to the next timer
-  if (S.running && !S.narrating) S.simNow += dt * CFG.simRate * (ff ? 8 : 1);
-  while (S.running && !S.narrating && events.length && events[0].at <= S.simNow) { const ev = events.shift(); if (!ev.dead) ev.fn(); }
+  const paused = S.narrating || S.guiding;
+  const ff = S.running && !paused && !inFlight;      // nothing on the wire: fast-forward to the next timer
+  if (S.running && !paused) S.simNow += dt * CFG.simRate * (ff ? 8 : 1);
+  while (S.running && !S.narrating && !S.guiding && events.length && events[0].at <= S.simNow) { const ev = events.shift(); if (!ev.dead) ev.fn(); }
   renderPackets();
-  $("clock").innerHTML = S.narrating ? `<span class="paused">⏸ time paused · t = ${Math.round(S.simNow)} ms</span>`
+  $("clock").innerHTML = S.narrating || S.guiding ? `<span class="paused">⏸ time paused · t = ${Math.round(S.simNow)} ms</span>`
     : ff ? `⏩ waiting on a timer · t = ${Math.round(S.simNow)} ms` : `t = ${Math.round(S.simNow)} ms`;
   requestAnimationFrame(frame);
 }
@@ -232,19 +303,20 @@ const stats = { sent: 0, lost: 0, retrans: 0, dups: 0 };
 let ep;   // per-run protocol state
 function resetEpisode() {
   for (const p of packets) p.el.remove();
-  packets = []; events = []; S.simNow = 0; S.done = false;
+  packets = []; events = []; S.simNow = 0; S.done = false; S.guiding = false; $("guide").hidden = true;
   Object.assign(stats, { sent: 0, lost: 0, retrans: 0, dups: 0 });
-  ep = { expect: { [C]: 1, [SV]: 0 }, timers: {}, tries: {}, rto: {} };
+  ep = { expect: { [C]: 1, [SV]: 0 }, timers: {}, tries: {}, rto: {}, seq: 0 };
+  $("trail").innerHTML = "";
   for (const s of [C, SV]) { $(SIDE[s].log).innerHTML = ""; $(SIDE[s].tls).textContent = "—"; }
   $("tcpC").textContent = "CLOSED"; $("tcpS").textContent = "LISTEN";
 }
 
 function paneEdge(side) {
   const r = $(side === C ? "paneC" : "paneS").getBoundingClientRect();
-  return side === C ? r.left + r.width * 0.62 : r.left + r.width * 0.38;
+  return side === C ? r.left + r.width * 0.78 : r.left + r.width * 0.22;
 }
 
-function launch(i, retry) {
+function launch(i, retry, lose) {
   const st = STEPS[i], n = net();
   const el = document.createElement("div");
   el.className = `pkt ${SIDE[st.from].cls}` + (retry ? " re" : "");
@@ -252,11 +324,13 @@ function launch(i, retry) {
   el.innerHTML = `${st.label}<small>${st.sub}</small>`;
   $("wire").appendChild(el);
   const flight = n.down ? 260 : n.oneWay;
-  const lane = 0.30 + ((i * 0.13 + (retry || 0) * 0.05) % 0.42);
-  const p = { i, from: st.from, el, t0: S.simNow, t1: S.simNow + flight, lane, lost: false, lostP: null, retry };
+  const k = ep.seq++, lane = 0.20 + 0.045 * (k % 15);      // each packet gets the next row down
+  const p = { i, k, from: st.from, el, t0: S.simNow, t1: S.simNow + flight, lane, lost: false, lostP: null, retry };
   if (n.down || Math.random() < n.loss) { p.lost = "net"; p.lostP = 0.40 + Math.random() * 0.2; }  // the line eats it, somewhere near the hinge
-  el.onclick = () => { if (!p.lost && !p.gone) { p.lost = "tap"; p.lostP = progress(p); stats.lost++; el.classList.add("lost"); el.style.transform = "translate(-50%, 240px) rotate(25deg)"; setTimeout(() => el.remove(), 1300); } };
-  packets.push(p); stats.sent++;
+  if (lose) { p.lost = "chosen"; p.lostP = 0.5; }
+  el.onclick = () => { if (!p.lost && !p.gone) { p.lost = "tap"; p.lostP = progress(p); stats.lost++; ep.lost = true; log("LOST", `${st.label} from ${st.from}: dropped by tap`); el.classList.add("lost"); el.style.transform = "translate(-50%, 240px) rotate(25deg)"; setTimeout(() => el.remove(), 1300); } };
+  packets.push(p); stats.sent++; addTrail(p, st.label + (retry ? ` \u00b7 retry ${retry}` : ""));
+  log("SEND", `${st.from} -> ${other(st.from)}: ${st.label}${retry ? ` (resend ${retry})` : ""}; ${netText()}`);
   at(p.t1, () => arrive(p));
   // retransmission timer, except for the final pure ACK (TCP does not retransmit those)
   if (!st.final) {
@@ -264,42 +338,76 @@ function launch(i, retry) {
     const rto = ep.rto[i] ?? Math.max(200, Math.round(3 * 2 * (n.down ? 100 : n.oneWay)));   // initial RTO ~3x the current RTT
     ep.rto[i] = rto;
     ep.timers[i] = at(S.simNow + rto, () => timeout(i));
+    log("TIMER", `${st.from} starts ${rto} ms retransmission timer for ${st.label}`);
   }
 }
 function progress(p) { return clamp((S.simNow - p.t0) / (p.t1 - p.t0), 0, 1); }
 
+function addTrail(p, text) {
+  const old = packets.find(q => q.k === p.k - 15);                  // only the last 15 rows are kept
+  if (old && old.trail) { old.trail.remove(); old.trail = null; }
+  const t = document.createElement("div");
+  t.className = "trail " + (p.from === C ? "c" : "s");
+  t.innerHTML = `<span>${p.k + 1} \u00b7 ${text}</span>`;
+  $("trail").appendChild(t); p.trail = t;
+  for (const q of packets) if (q.trail && q.k <= p.k - 4) q.trail.classList.add("dim");   // only the last few rows stay bright
+}
+function drawTrail(p) {                                             // runs from the sender to wherever the packet got to
+  if (!p.trail) return;
+  const x0 = paneEdge(p.from), x1 = paneEdge(other(p.from));
+  const pr = p.lost ? Math.min(progress(p), p.lostP) : progress(p);
+  const xe = x0 + (x1 - x0) * pr, t = p.trail;
+  t.style.left = Math.min(x0, xe) + "px"; t.style.width = Math.abs(xe - x0) + "px"; t.style.top = (innerHeight * p.lane) + "px";
+  t.classList.toggle("rtl", x1 < x0);
+  t.classList.toggle("cut", !!p.lost && pr >= p.lostP);
+}
 function renderPackets() {
   for (const p of packets) {
+    drawTrail(p);
     if (p.gone) continue;
     let pr = progress(p);
-    if (p.lost === "net" && pr >= p.lostP) { p.gone = true; stats.lost++; p.el.classList.add("vanish"); setTimeout(() => p.el.remove(), 500); continue; }
+    if ((p.lost === "net" || p.lost === "chosen") && pr >= p.lostP) { p.gone = true; stats.lost++; if (p.lost === "chosen") ep.lost = true; log("LOST", `${p.ack ? "ACK for " : ""}${STEPS[p.i].label} from ${p.from}: ${p.lost === "chosen" ? "lost by choice" : "lost on the network"}`); p.el.classList.add("vanish"); setTimeout(() => p.el.remove(), 500); continue; }
     if (p.lost === "tap") { p.gone = true; continue; }
     const x0 = paneEdge(p.from), x1 = paneEdge(other(p.from));
-    p.el.style.left = (x0 + (x1 - x0) * pr) + "px";
+    const eased = CFG.guided ? pr * pr * (3 - 2 * pr) : pr;
+    p.el.style.left = (x0 + (x1 - x0) * eased) + "px";
     p.el.style.top = (innerHeight * p.lane) + "px";
   }
 }
 
 /* ------------------------------------------------------------------ protocol reactions */
-function cancelTimer(i) { if (ep.timers[i]) { ep.timers[i].dead = true; delete ep.timers[i]; } }
+function cancelTimer(i) { if (ep.timers[i]) { ep.timers[i].dead = true; delete ep.timers[i]; log("TIMER", `stopped for ${STEPS[i].label}`); } }
 
 async function send(i, retry = 0) {
   const st = STEPS[i], n = net();
   const netTxt = n.down ? "the link is down" : `one-way delay ${n.oneWay} ms, packet loss ${Math.round(n.loss * 100)}%`;
+  let lose = false;
   if (!retry) {
+    if (CFG.guided) lose = await ask(st.from, GUIDE[i]);
     await narrate(st.from, `You are about to send ${st.what}.\nWhy: ${st.why}.\nNetwork right now: ${netTxt}.\nTell the ${other(st.from)} what you are sending and why.`, st.fb, st.label);
     if (st.tcp) st.tcp.forEach((v, k) => v && ($(SIDE[k ? SV : C].tcp).textContent = v));
     if (st.tls) st.tls.forEach((v, k) => v && ($(SIDE[k ? SV : C].tls).textContent = v));
+    log("STATE", states());
   }
-  launch(i, retry);
+  launch(i, retry, lose);
 }
 
 function arrive(p) {
   if (p.lost) return;
   p.gone = true; p.el.classList.add("arrived"); setTimeout(() => p.el.remove(), 400);
   const me = other(p.from), i = p.i;
+  log("ARRIVE", `${me} receives ${p.ack ? "ACK for " : ""}${STEPS[i].label}`);
+  if (me === SV && ep.dropped) {
+    if (i !== 0 || p.ack) return log("IGNORE", "server has no connection for this packet (a real one would answer with a reset)");
+    ep.dropped = false; ep.expect[SV] = 0;              // a new SYN starts a fresh attempt
+    delete ep.tries[1]; delete ep.rto[1];
+  }
   if (p.ack) {                                          // a plain ACK just stops my retransmission timer
     cancelTimer(i);
+    if (i === 1 && $("tcpS").textContent === "SYN-RCVD") {   // it completes the three-way handshake
+      $("tcpS").textContent = "ESTABLISHED";
+      log("STATE", states());
+    }
     if (STEPS[i + 1] && STEPS[i + 1].final && !S.done) finish();   // it also acknowledges the response
     return;
   }
@@ -310,29 +418,33 @@ function arrive(p) {
     send(i + 1);
   } else if (i === ep.expect[me] - 2) {
     stats.dups++;                                       // a retransmission of something I already have
+    log("DUP", `${me} already has ${STEPS[i].label}`);
     if (i === 0) {                                      // a repeated SYN: TCP answers it with the SYN-ACK again
-      narrate(me, `You received a second SYN from the client. Your SYN-ACK must have been lost or slow, so you will send the SYN-ACK again.`,
+      gated(me, "A second SYN just reached me, so my SYN-ACK probably never arrived. I'll send it again.", (lose) => narrate(me, `You received a second SYN from the client. Your SYN-ACK must have been lost or slow, so you will send the SYN-ACK again.`,
         "Another SYN. My SYN-ACK must have gone astray, so here it is again.", "duplicate", true)
-        .then(() => launch(1, (ep.tries[1] = (ep.tries[1] || 0) + 1)));
+        .then(() => launch(1, (ep.tries[1] = (ep.tries[1] || 0) + 1), lose)));
     } else {                                            // repeated data: acknowledge it, do not process it twice
-      narrate(me, `You received a duplicate copy of "${STEPS[i].label}", which you already processed. You will discard it and send a plain ACK so the ${other(me)} stops resending it.`,
+      gated(me, `I already have this ${STEPS[i].label}, so it's a repeat. I'll send a short ACK so the ${other(me)} can stop resending it.`, (lose) => narrate(me, `You received a duplicate copy of "${STEPS[i].label}", which you already processed. You will discard it and send a plain ACK so the ${other(me)} stops resending it.`,
         `That's a duplicate ${STEPS[i].label}. I already have it, so I'll throw it away and just ACK it again.`, "duplicate", true)
-        .then(() => launchAck(me, i));
+        .then(() => launchAck(me, i, lose)));
     }
   }
 }
 
-function launchAck(from, ackFor) {
+function launchAck(from, ackFor, lose) {
   const n = net();
   const el = document.createElement("div");
   el.className = `pkt ${SIDE[from].cls}`;
   el.innerHTML = `ACK<small>for ${STEPS[ackFor].label}</small>`;
   $("wire").appendChild(el);
   const flight = n.down ? 260 : n.oneWay;
-  const p = { i: ackFor, ack: true, from, el, t0: S.simNow, t1: S.simNow + flight, lane: 0.78, lost: false, lostP: null };
+  const k = ep.seq++;
+  const p = { i: ackFor, k, ack: true, from, el, t0: S.simNow, t1: S.simNow + flight, lane: 0.20 + 0.045 * (k % 15), lost: false, lostP: null };
   if (n.down || Math.random() < n.loss) { p.lost = "net"; p.lostP = 0.40 + Math.random() * 0.2; }
-  el.onclick = () => { if (!p.lost && !p.gone) { p.lost = "tap"; stats.lost++; el.classList.add("lost"); el.style.transform = "translate(-50%, 240px) rotate(25deg)"; setTimeout(() => el.remove(), 1300); } };
-  packets.push(p); stats.sent++;
+  if (lose) { p.lost = "chosen"; p.lostP = 0.5; }
+  el.onclick = () => { if (!p.lost && !p.gone) { p.lost = "tap"; stats.lost++; ep.lost = true; log("LOST", `ACK for ${STEPS[ackFor].label} from ${from}: dropped by tap`); el.classList.add("lost"); el.style.transform = "translate(-50%, 240px) rotate(25deg)"; setTimeout(() => el.remove(), 1300); } };
+  packets.push(p); stats.sent++; addTrail(p, `ACK for ${STEPS[ackFor].label}`);
+  log("SEND", `${from} -> ${other(from)}: ACK for ${STEPS[ackFor].label}; ${netText()}`);
   at(p.t1, () => arrive(p));
 }
 
@@ -341,22 +453,31 @@ async function timeout(i) {
   const st = STEPS[i];
   ep.tries[i] = (ep.tries[i] || 0) + 1;
   const n = ep.tries[i];
+  log("TIMEOUT", `${st.from}: no answer to ${st.label} (attempt ${n})`);
   if (n > CFG.maxRetries) {
+    if (i === 1) {                                      // half-open: the server drops it without a word and keeps listening
+      ep.dropped = true;
+      $("tcpS").textContent = "LISTEN";
+      log("DROP", "server drops the half-open connection and goes back to listening; the client is not told");
+      log("STATE", states());
+      return;                                           // the client's own timer decides how this ends
+    }
     S.done = true;
     await narrate(st.from, `You have sent "${st.label}" ${n} times with no answer, waiting longer each time. You are giving up and reporting that the connection timed out.`,
       `I've sent ${st.label} ${n} times and heard nothing. I'm giving up: connection timed out.`, "abort", true);
-    $(SIDE[st.from].tcp).textContent = "CLOSED";
+    $(SIDE[st.from].tcp).textContent = "CLOSED"; $(SIDE[st.from].tls).textContent = "—";
     return end(false);
   }
   stats.retrans++;
   const waited = ep.rto[i];
   ep.rto[i] = Math.min(ep.rto[i] * 2, 2400);            // exponential backoff (capped, to keep the demo moving)
   const nn = net();
+  const lose = CFG.guided && await ask(st.from, `I've waited and heard nothing back about my ${st.label}. I can't tell whether it got lost or the reply did, so I'll send it again.`, "Send it again");
   await narrate(st.from, `Your retransmission timer expired: no reply to "${st.label}" after ${waited} ms. ` +
     `This is retry ${n} of ${CFG.maxRetries}. You will resend it and wait longer this time, ${ep.rto[i]} ms. ` +
     `Network right now: ${nn.down ? "the link is down" : `one-way delay ${nn.oneWay} ms, loss ${Math.round(nn.loss * 100)}%`}. React and say what you are doing.`,
     `No reply after ${waited} ms. I'll assume my ${st.label} was lost, send it again, and wait longer this time.`, `timeout · retry ${n}`, true);
-  launch(i, n);
+  launch(i, n, lose);
 }
 
 async function finish() {
@@ -365,22 +486,28 @@ async function finish() {
   S.done = true;
   await narrate(SV, `The connection is complete: TCP and TLS 1.3 handshakes done and one encrypted request answered. ` +
     `It took ${stats.sent} packets, ${stats.lost} were lost and ${stats.retrans} were retransmitted. Sign off in one sentence.`,
-    stats.lost ? `Done, despite losing ${stats.lost} packet${stats.lost > 1 ? "s" : ""} on the way. That's what the retransmission timers are for.` : "Done. Two round trips, nothing lost. Enjoy the page.", "done");
+    stats.lost ? `Done, despite losing ${stats.lost} packet${stats.lost > 1 ? "s" : ""} on the way. That's what the retransmission timers are for.` : "Done. Three round trips, nothing lost. Enjoy the page.", "done");
   end(true);
 }
 
 function end(ok) {
   S.running = false;
+  log("STATE", states());
+  log("END", `${ok ? "connected" : "timed out"}: ${stats.sent} sent, ${stats.lost} lost, ${stats.retrans} retransmitted, ${stats.dups} duplicates`);
   $("summary").innerHTML = (ok ? "Connected. " : "Connection timed out. ") +
     `${stats.sent} packets sent, ${stats.lost} lost, ${stats.retrans} retransmitted, ${stats.dups} duplicates, ${Math.round(S.simNow)} ms of network time.`;
   $("go").textContent = "Run it again";
-  $("card2").innerHTML = ok ? "Now try it with the hinge half closed." : "Open the hinge for a better line, then try again.";
+  $("card2").innerHTML = CFG.guided ? (ok ? "Run it again and try losing a packet." : "Run it again and let more packets through.")
+    : ok ? "Now try it with the hinge half closed." : "Open the hinge for a better line, then try again.";
   setTimeout(() => $("overlay").classList.remove("hide"), 1200);
 }
 
 $("go").onclick = () => {
   $("overlay").classList.add("hide");
-  resetEpisode(); S.running = true; send(0);
+  resetEpisode();
+  runId = new Date().toISOString().replace(/[:.]/g, "-");
+  log("START", `${CFG.guided ? "guided" : "free play"}; ${LLM.ok ? "model " + LLM.name : "scripted lines"}; ${netText()}`);
+  S.running = true; send(0);
 };
 
 /* ------------------------------------------------------------------ the narrator: a small on-device model, with a scripted net */
@@ -395,7 +522,7 @@ const SYS = {
 const LLM = { ok: false, name: "", tps: null };
 
 async function probeModel() {
-  if (CFG.scripted) return setBadge();
+  if (CFG.scripted || CFG.guided) return setBadge();
   try {
     const r = await fetch(CFG.base + "/v1/models", { signal: AbortSignal.timeout(4000) });
     const j = await r.json();
@@ -406,6 +533,7 @@ async function probeModel() {
 }
 function setBadge() {
   const b = $("model");
+  if (CFG.guided) { b.className = "badge"; b.textContent = "\ud83d\udcd6 guided \u00b7 handwritten text, no model"; return; }
   if (LLM.ok) { b.className = "badge live"; b.textContent = `🧠 ${LLM.name}` + (LLM.tps ? ` · ${LLM.tps.toFixed(1)} tok/s` : "") + " · on-device"; }
   else { b.className = "badge warn"; b.textContent = "📜 scripted lines (no model)"; }
 }
@@ -413,6 +541,11 @@ probeModel();
 
 const queue = []; let pumping = false;
 function narrate(side, facts, fallback, tag, alert) {
+  if (CFG.guided) {                                  // the guide box does the talking
+    if (tag !== "done" && tag !== "abort") return Promise.resolve();
+    note(side, fallback);
+    return sleep(900);
+  }
   return new Promise((res) => { queue.push({ side, facts, fallback, tag, alert, res }); S.narrating = true; pump(); });
 }
 async function pump() {
@@ -424,7 +557,7 @@ async function pump() {
 function bubble(side, tag, alert) {
   const log = $(SIDE[side].log);
   [...log.children].forEach(b => b.classList.add("old"));
-  while (log.children.length > 4) log.firstChild.remove();
+  while (log.children.length > (CFG.guided ? 0 : 4)) log.firstChild.remove();   // guided: the trail keeps the history
   const b = document.createElement("div");
   b.className = "bubble" + (alert ? " alert" : "");
   b.innerHTML = `<span class="tag">${tag}</span><span class="txt"></span><span class="cursor"></span>`;
@@ -442,6 +575,7 @@ function tidy(t) {
 async function speak({ side, facts, fallback, tag, alert }) {
   const ui = bubble(side, tag, alert);
   let text = "";
+  log("PROMPT", `to ${side} [${tag}]: ${facts}`);
   if (LLM.ok) {
     try { text = await stream(side, facts, (t) => ui.set(tidy(t))); }
     catch (e) { console.warn("model failed, using scripted line", e); text = ""; }
@@ -451,6 +585,7 @@ async function speak({ side, facts, fallback, tag, alert }) {
     ui.set(fallback);
   } else ui.set(tidy(text));
   ui.done();
+  log("SAYS", `${side} (${tidy(text) ? "model" : "scripted"}): ${tidy(text) || fallback}`);
   await sleep(900);                                   // a beat so people can read it
 }
 
@@ -492,5 +627,6 @@ async function stream(side, facts, onText) {
   return text;
 }
 </script>
+<script src="/nav.js"></script>
 </body>
 </html>

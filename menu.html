@@ -1,0 +1,66 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Duo explainer: demos</title>
+<link rel="icon" href="data:,">
+<style>
+  :root { --bg: #0d1014; --panel: #141920; --ink: #e8edf2; --dim: #8a96a3; --line: #26303b; --a: #5aa9ff; }
+  * { box-sizing: border-box; }
+  body { margin: 0; min-height: 100vh; background: var(--bg); color: var(--ink); font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; display: grid; place-items: start center; padding: 28px 16px; }
+  main { width: min(720px, 100%); }
+  h1 { font-size: 26px; margin: 0 0 6px; }
+  p.lead { color: var(--dim); margin: 0 0 22px; line-height: 1.5; }
+  a.demo { display: grid; grid-template-columns: 44px 1fr auto; gap: 14px; align-items: center; text-decoration: none; color: var(--ink); background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: 14px 16px; margin-bottom: 10px; }
+  a.demo:hover, a.demo:focus { border-color: var(--a); outline: none; }
+  .ic { font-size: 26px; text-align: center; }
+  .t { font-weight: 700; font-size: 18px; }
+  .d { color: var(--dim); font-size: 14px; line-height: 1.4; margin-top: 3px; }
+  .tag { font: 600 11px ui-monospace, Menlo, monospace; color: var(--dim); border: 1px solid var(--line); border-radius: 8px; padding: 4px 8px; white-space: nowrap; }
+  .tag.main { color: #6fd08c; border-color: #6fd08c55; }
+  h2 { font-size: 15px; color: var(--dim); font-weight: 600; text-transform: uppercase; letter-spacing: .06em; margin: 26px 0 10px; }
+  ul.how { color: var(--dim); line-height: 1.6; padding-left: 18px; margin: 0; font-size: 14px; }
+  code { font: 13px ui-monospace, Menlo, monospace; color: var(--ink); }
+</style>
+</head>
+<body>
+<main>
+  <h1>Duo explainer</h1>
+  <p class="lead">Pick a demo. On the Duo it opens full screen across both screens. On the laptop, use the same links at <code>127.0.0.1:8765</code>.</p>
+
+  <a class="demo" href="/debate">
+    <span class="ic">🗣️</span>
+    <span><span class="t">Debate</span><div class="d">One small model argues both sides. The hinge sets the heat. Snap it shut to end.</div></span>
+    <span class="tag main">MAIN DEMO</span>
+  </a>
+  <a class="demo" href="/duel">
+    <span class="ic">🧠</span>
+    <span><span class="t">Duel</span><div class="d">We asked the model 100 times. Guess its top five from ten tiles.</div></span>
+    <span class="tag">model</span>
+  </a>
+  <a class="demo" href="/context">
+    <span class="ic">🪟</span>
+    <span><span class="t">Context window</span><div class="d">What the model can see. The hinge sets the window; tokens and cost follow.</div></span>
+    <span class="tag">model</span>
+  </a>
+  <a class="demo" href="/">
+    <span class="ic">🔌</span>
+    <span><span class="t">TCP and TLS (episode 1)</span><div class="d">Packets across the hinge. Guided mode with a handwritten guide, no model.</div></span>
+    <span class="tag">no model</span>
+  </a>
+  <a class="demo" href="/tennis">
+    <span class="ic">🏓</span>
+    <span><span class="t">Duo Tennis</span><div class="d">Retro Pong, one player, a thumb on each screen. No AI. Side clip.</div></span>
+    <span class="tag">no model</span>
+  </a>
+
+  <h2>Switching</h2>
+  <ul class="how">
+    <li>Every demo has a small <b>☰</b> button at the top centre. Tap it to come back here.</li>
+    <li>Bookmark <code>/menu</code>, or open it from the bridge's address.</li>
+    <li>Pages with <b>model</b> fall back to recorded or scripted content when llama-server is not running, and say so on the badge.</li>
+  </ul>
+</main>
+</body>
+</html>
