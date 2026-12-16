@@ -25,6 +25,8 @@ const CFG = {
   speed0: 0.42,                          // starting ball speed, in screen-widths per second
   speedUp: 1.06, speedMax: 1.35,         // per hit, and the cap
   maxAngle: Math.PI / 3,                 // bounce angle at the very end of a paddle
+  batMin: 0.10, batMax: 0.30,            // bat length, as a share of the height: hinge at 60° or less, and flat
+  batNoHinge: 0.19,                      // bat length when there is no hinge reading
 };
 const INK = "#e9f0e9";
 const cv = document.getElementById("cv"), ctx = cv.getContext("2d");
@@ -37,6 +39,16 @@ function log(kind, msg) {
   const line = `+${((performance.now() - t0) / 1000).toFixed(1).padStart(6)} s  ${kind.padEnd(8)} ${msg}`;
   console.log(line);
   logChain = logChain.then(() => fetch("/log", { method: "POST", body: JSON.stringify({ run: runId, line }) })).catch(() => {});
+}
+
+/* ------------------------------------------------------------------ the hinge sets the bat: open for longer, fold for shorter */
+let hingeDeg = null;
+const batLength = () => C.H * (hingeDeg === null ? CFG.batNoHinge : CFG.batMin + (CFG.batMax - CFG.batMin) * clamp((hingeDeg - 60) / 120, 0, 1));
+function resizeBats(dt) {                                          // grow or shrink about the middle, smoothly
+  for (const p of P) {
+    const d = (batLength() - p.h) * Math.min(1, dt * 10);
+    p.h += d; p.y -= d / 2; if (p.ty !== null) p.ty -= d / 2;
+  }
 }
 
 /* ------------------------------------------------------------------ layout: the court spans both screens, gap included */
@@ -58,7 +70,7 @@ function layout() {
   C.pw = Math.max(8, Math.round(u * 2.4)); C.bs = Math.max(10, Math.round(u * 2.8));
   C.inset = Math.round((C.L.x1 - C.L.x0) * 0.14);                // in from the edge, clear of the thumb
   P[0].x = C.L.x0 + C.inset; P[1].x = C.R.x1 - C.inset - C.pw;
-  for (const p of P) { p.h = Math.round(C.H * 0.19); p.y = clamp(p.y || (C.H - p.h) / 2, 0, C.H - p.h); p.ty = p.ty ?? p.y; }
+  for (const p of P) { p.h = batLength(); p.y = clamp(p.y || (C.H - p.h) / 2, 0, C.H - p.h); p.ty = p.ty ?? p.y; }
 }
 const P = [{ x: 0, y: 0, ty: null, h: 0, keys: 0 }, { x: 0, y: 0, ty: null, h: 0, keys: 0 }];
 
@@ -87,7 +99,7 @@ function serve() {
   B.x = P[0].x + C.pw + 2; B.y = P[0].y + P[0].h / 2 - C.bs / 2;
   B.vx = S.speed * Math.cos(a); B.vy = S.speed * Math.sin(a);
   runId = "tennis-" + new Date().toISOString().replace(/[:.]/g, "-"); t0 = performance.now();
-  log("SERVE", `court ${Math.round(C.W)}x${Math.round(C.H)}, gap ${Math.round(C.R.x0 - C.L.x1)} px, speed ${Math.round(S.speed)} px/s${CFG.demo ? ", demo" : ""}`);
+  log("SERVE", `court ${Math.round(C.W)}x${Math.round(C.H)}, gap ${Math.round(C.R.x0 - C.L.x1)} px, speed ${Math.round(S.speed)} px/s, bat ${Math.round(P[0].h)} px${CFG.demo ? ", demo" : ""}`);
   blip(660, 50);
 }
 
@@ -122,6 +134,7 @@ function update(dt) {
   if (CFG.demo && S.mode === "play") {                            // attract mode: each paddle chases the ball, a bit lazily
     for (const p of P) p.ty = B.y + C.bs / 2 - p.h / 2 + Math.sin(t0 + B.x / 97) * p.h * 0.3;
   }
+  resizeBats(dt);
   for (const p of P) {
     if (p.keys) p.ty = (p.ty ?? p.y) + p.keys * C.H * 1.6 * dt;
     p.ty = clamp(p.ty ?? p.y, 0, C.H - p.h);
@@ -174,11 +187,15 @@ function draw() {
   pix("RALLY", lc, big * 10, small); pix("BEST", rc, big * 10, small);
   for (const p of P) ctx.fillRect(Math.round(p.x), Math.round(p.y), C.pw, p.h);
   if (S.mode === "play") ctx.fillRect(Math.round(B.x), Math.round(B.y), C.bs, C.bs);
-  const msg = S.paused ? ["PAUSED", "OPEN THE HINGE"] : S.mode === "ready" ? ["DUO TENNIS", "TAP TO SERVE"] : S.mode === "over" ? ["GAME OVER", "TAP TO PLAY AGAIN"] : null;
+  // one half of the message on each screen: GAME | OVER, with the hinge as the space between
+  const msg = S.paused ? ["PAUSED", "PAUSED", "OPEN THE HINGE"] : S.mode === "ready" ? ["DUO", "TENNIS", "TAP TO SERVE"] : S.mode === "over" ? ["GAME", "OVER", "TAP TO PLAY AGAIN"] : null;
   if (msg) {
-    const s1 = Math.max(4, Math.round(C.H / 60)), s2 = Math.max(2, Math.round(s1 / 2));
-    pix(msg[0], lc, C.H * 0.42, s1); pix(msg[0], rc, C.H * 0.42, s1);   // on both screens, so each thumb sees it
-    pix(msg[1], lc, C.H * 0.42 + s1 * 8, s2); pix(msg[1], rc, C.H * 0.42 + s1 * 8, s2);
+    const room = (C.L.x1 - C.L.x0) - 2 * (C.inset + C.pw + 22);     // clear of the paddle, with the same margin by the hinge
+    const fit = (text, max) => Math.max(2, Math.min(max, Math.floor(room / (text.length * 4 - 1))));
+    const s1 = Math.min(fit(msg[0], Math.round(C.H / 36)), fit(msg[1], Math.round(C.H / 36)));
+    const s2 = fit(msg[2], Math.round(C.H / 100));
+    pix(msg[0], lc, C.H * 0.42, s1); pix(msg[1], rc, C.H * 0.42, s1);
+    pix(msg[2], lc, C.H * 0.42 + s1 * 8, s2); pix(msg[2], rc, C.H * 0.42 + s1 * 8, s2);   // on both, so each thumb sees it
   }
   ctx.shadowBlur = 0;
 }
@@ -186,7 +203,14 @@ function draw() {
 /* ------------------------------------------------------------------ input: each thumb (or the mouse) steers the paddle on its own side */
 const sideOf = (x) => (x < (C.L.x1 + C.R.x0) / 2 ? 0 : 1);
 const aim = (e) => { const p = P[sideOf(e.clientX)]; p.ty = e.clientY - p.h / 2; };
-cv.addEventListener("pointerdown", (e) => { aim(e); if (S.mode !== "play" && !S.paused) serve(); });
+// On a touch screen the first tap goes full screen, which hides the browser's address bar; the next one serves.
+// A browser only allows this from a finished tap (pointerup), not from the touch going down.
+let askFull = !!document.documentElement.requestFullscreen;
+const needsFull = (e) => askFull && e.pointerType === "touch" && !document.fullscreenElement && (S.mode !== "play" || CFG.demo);   // demo: a rally is always on
+cv.addEventListener("pointerdown", (e) => { aim(e); if (S.mode !== "play" && !S.paused && !needsFull(e)) serve(); });
+cv.addEventListener("pointerup", (e) => {
+  if (needsFull(e)) document.documentElement.requestFullscreen({ navigationUI: "hide" }).catch(() => { askFull = false; });
+});
 cv.addEventListener("pointermove", aim);
 addEventListener("keydown", (e) => {
   if (e.repeat) return;
@@ -222,6 +246,7 @@ try {
   es.onmessage = (e) => {
     let a = parseFloat(e.data); if (isNaN(a)) return;
     a = a > 180 ? 360 - a : a;
+    hingeDeg = a;
     if (a < 25 && !S.paused) { S.paused = true; log("PAUSE", `hinge ${Math.round(a)}°`); }
     else if (a >= 40 && S.paused) { S.paused = false; last = performance.now(); log("RESUME", `hinge ${Math.round(a)}°`); }
   };
