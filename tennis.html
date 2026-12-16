@@ -9,7 +9,7 @@
   html, body { margin: 0; height: 100%; background: #000; overflow: hidden; touch-action: none; user-select: none; -webkit-user-select: none; -webkit-tap-highlight-color: transparent; }
   canvas { display: block; position: fixed; inset: 0; }
   /* on the left screen, clear of the hinge: starts the game playing itself */
-  #watch { position: fixed; left: 12px; bottom: 14px; z-index: 20; max-width: calc(44vw); padding: 10px 14px; border-radius: 10px; background: rgba(20,25,32,.85); border: 1px solid #26303b; color: #e8edf2; font: 600 15px/1.2 system-ui, sans-serif; text-decoration: none; text-align: center; }
+  #watch { position: fixed; left: 12px; top: 62%; z-index: 20; max-width: calc(44vw); padding: 10px 14px; border-radius: 10px; background: rgba(20,25,32,.85); border: 1px solid #26303b; color: #e8edf2; font: 600 15px/1.2 system-ui, sans-serif; text-decoration: none; text-align: center; }
   #watch[hidden] { display: none; }
   /* a faint scanline, for the old-TV look */
   body::after { content: ""; position: fixed; inset: 0; pointer-events: none; background: repeating-linear-gradient(to bottom, rgba(255,255,255,.035) 0 1px, transparent 1px 3px); }
@@ -217,11 +217,11 @@ const sideOf = (x) => (x < (C.L.x1 + C.R.x0) / 2 ? 0 : 1);
 const aim = (e) => { const p = P[sideOf(e.clientX)]; p.ty = e.clientY - p.h / 2; };
 // On a touch screen the first tap goes full screen, which hides the browser's address bar; the next one serves.
 // A browser only allows this from a finished tap (pointerup), not from the touch going down.
-let askFull = !!document.documentElement.requestFullscreen;
+const askFull = !!document.documentElement.requestFullscreen;
 const needsFull = (e) => askFull && e.pointerType === "touch" && !document.fullscreenElement && (S.mode !== "play" || CFG.demo);   // demo: a rally is always on
 cv.addEventListener("pointerdown", (e) => { aim(e); if (S.mode !== "play" && !S.paused && !needsFull(e)) serve(); });
 cv.addEventListener("pointerup", (e) => {
-  if (needsFull(e)) document.documentElement.requestFullscreen({ navigationUI: "hide" }).catch(() => { askFull = false; });
+  if (needsFull(e)) document.documentElement.requestFullscreen({ navigationUI: "hide" }).catch(() => {});                  // refused this time: the next tap tries again
 });
 cv.addEventListener("pointermove", aim);
 addEventListener("keydown", (e) => {
