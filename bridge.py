@@ -65,12 +65,13 @@ class Handler(BaseHTTPRequestHandler):
             return self.proxy()
         if path == "/hinge":
             return self.hinge()
-        page = {"/": "index.html", "/index.html": "index.html", "/debate": "debate.html", "/debate.html": "debate.html", "/context": "context.html", "/context.html": "context.html", "/tennis": "tennis.html", "/tennis.html": "tennis.html", "/duel": "duel.html", "/duel.html": "duel.html"}.get(path)
+        page = {"/": "index.html", "/index.html": "index.html", "/debate": "debate.html", "/debate.html": "debate.html", "/context": "context.html", "/context.html": "context.html", "/tennis": "tennis.html", "/tennis.html": "tennis.html", "/duel": "duel.html", "/duel.html": "duel.html", "/menu": "menu.html", "/menu.html": "menu.html", "/nav.js": "nav.js"}.get(path)
         if page:
             with open(os.path.join(HERE, page), "rb") as f:
                 body = f.read()
             self.send_response(200)
-            self.send_header("Content-Type", "text/html; charset=utf-8")
+            ctype = "application/javascript; charset=utf-8" if page.endswith(".js") else "text/html; charset=utf-8"
+            self.send_header("Content-Type", ctype)
             self.send_header("Content-Length", str(len(body)))
             self.send_header("Cache-Control", "no-store")
             self.end_headers()

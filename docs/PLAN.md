@@ -125,7 +125,8 @@ name?" live with only what fits.
 
 Lives in `duel.html`, served at `/duel`. A survey-style game, deliberately not named after
 the TV show: the phone asks the model the same question 100 times and the player guesses
-its top five answers, saying them aloud and tapping to reveal (no typing on camera).
+its top five answers by tapping tiles on the right screen (no typing, so no typos on
+camera).
 
 - **Why it suits a 0.8B model:** naming the most common answer is what a language model
   does, and its quirks are the fun. In testing it said "sand" was the top thing people
@@ -137,6 +138,11 @@ its top five answers, saying them aloud and tapping to reveal (no typing on came
   expect it to be several times slower. Recorded boards are the fallback and are labelled.
 - **Merging** uses plain rules (plurals, -ing, dropping "my" and "the"); the board shows the
   forms it merged. Long or empty answers count as garbled and are left off the board.
+- **The tiles:** ten per round: the top five, up to two answers it gave less often than
+  fifth place (wrong, but it did say them), and at least three it never said. Non-answers
+  come from a handwritten list per question, filtered against everything the model said;
+  for a typed question the model is asked once for plausible answers instead. When the
+  round ends every tile shows its real count.
 
 ## Duo Tennis (side clip, no AI)
 

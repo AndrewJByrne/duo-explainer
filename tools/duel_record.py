@@ -16,7 +16,7 @@ page = sys.argv[1]
 html = open(page, encoding="utf-8").read()
 SYSTEM = re.search(r'const SYSTEM = "([^"]*)";', html).group(1)
 block = html[html.index("const QUESTIONS = ["):]
-QUESTIONS = re.findall(r'^\s*"([^"]+)",\s*$', block[: block.index("];")], re.M)
+QUESTIONS = re.findall(r'q:\s*"([^"]+)"', block[: block.index("\n];")])
 
 def ask(q, temp):
     body = {"messages": [{"role": "system", "content": SYSTEM}, {"role": "user", "content": q}],

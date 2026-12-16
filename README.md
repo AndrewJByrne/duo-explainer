@@ -28,16 +28,25 @@ makes up a name (Bella and Buddy in testing). Every count comes from the model's
 tokenizer and is checked against what the model reports. Without a model, it shows
 recorded answers and says so.
 
+## Switching between demos
+
+Open `/menu` to see every demo and pick one. Each demo page has a small ☰ button at the top
+centre that goes back to the menu. Pages marked "model" use llama-server when it is running
+and fall back to recorded or scripted content (with a badge) when it is not.
+
 ## Duel: we asked the model 100 times  (`/duel`)
 Pick a question (or type one on a laptop). The page asks the on-device model the same
 question 100 times, 4 at a time, each with a random temperature, and tallies the answers
-into a top-five board. Say your guess out loud and tap the answer it matches to reveal it,
-or tap ✕ Wrong; three strikes and the round ends. **The hinge sets how adventurous the
-model is**: folded, temperatures stay low and one answer dominates; open, they go up to
-1.1 and the answers spread out. Answers that mean the same thing ("brush teeth", "brushing
-teeth", "brush my teeth") are merged by plain rules, not by the model. Without a model it
-plays boards recorded earlier (`tools/duel_record.py`) and says so. Edit `QUESTIONS` in
-`duel.html` to use your own. Keys: 1 to 5 reveal, X is wrong.
+into a top-five board on the left screen, hidden. On the right screen you get ten answer
+tiles to tap: its top five, up to two it said less often, and at least three it never said
+at all. A top-five tile flips its slot on the board; anything else is a strike, and three
+strikes end the round. **The hinge sets how adventurous the model is**: folded,
+temperatures stay low and one answer dominates; open, they go up to 1.1 and the answers
+spread out. Answers that mean the same thing ("brush teeth", "brushing teeth", "brush my
+teeth") are merged by plain rules, not by the model. Without a model it plays boards
+recorded earlier (`tools/duel_record.py`) and says so. Edit `QUESTIONS` in `duel.html` to
+use your own: each has a list of plausible non-answers, and any the model actually said
+are dropped. For a question you type, the model suggests the non-answers.
 
 ## Duo Tennis  (`/tennis`)  ·  no AI
 Retro Pong for one player and two thumbs. Hold the Duo like a book: your left thumb steers
