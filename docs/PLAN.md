@@ -161,23 +161,13 @@ animation are shared. Every episode follows the same pattern: two parties, one p
 screen, exchange messages; plain code decides what happens; the model voices each side
 from a fact sheet; the hinge changes one physical quantity; tapping a message breaks it.
 
-<<<<<<< HEAD
 | # | Episode | Left screen / right screen | Hinge controls | Status |
 |---|---------|----------------------------|----------------|--------|
-| 1 | TCP + TLS 1.3 handshake | Browser / web server | Network delay and loss | Built, not yet run on the Duo |
+| 1 | TCP + TLS 1.3 handshake | Browser / web server | Network delay and loss | Built; tested on a laptop, not yet run on the Duo |
 | 2 | CPU and GPU | CPU (host) / GPU (device) | PCIe bandwidth | Next |
 | 3 | Speculative decoding | Draft model / verifier model | Draft accuracy | Planned |
-| 4 | Token budget | Chat client / inference server | Context window size (proposal) | Planned |
+| 4 | Token budget | Chat client / inference server | Context window size (proposal) | Prototype built: `context.html` |
 | 5 | OAuth sign-in and streaming chat | App / auth and API server | Network quality (proposal) | Idea |
-=======
-| # | Episode | Screens | What the hinge controls | Status |
-|---|---------|---------|-------------------------|--------|
-| 1 | TCP + TLS 1.3 handshake, one encrypted request | Browser / server | Network quality: fully open is a clean 60 ms line, around 100 degrees is about 400 ms round trips and a third of packets lost, under 25 degrees the link is down and the client gives up | Built (this repo); tested on a laptop with a stand-in model, not yet on the Duo |
-| 2 | CPU and GPU: a kernel launch and memory copy | CPU / GPU | PCIe bandwidth; dropping a sync shows a race | Next. The NVIDIA-flavoured one and the best second act |
-| 3 | Speculative decoding | Draft model / verifier | The draft model's accuracy | Planned. About AI, made with AI |
-| 4 | Token budget | Chat client / inference server | Context window filling up, old turns evicted | Prototype built: `context.html` |
-| 5 | OAuth sign-in and streaming chat | Client / server | (same engine) | Idea |
->>>>>>> demos-debate-context-duel-tennis
 
 **How to read the details below.** Episode 1 describes what is built in `index.html`. For
 episodes 2 to 5, the original plan gave only the topic, the two parties and what the hinge
@@ -310,7 +300,10 @@ verifier is strict and unhurried. Fact sheets give tokens proposed, accepted, re
 the acceptance rate and the effective speedup. This episode also explains the main hook
 of the series: the narrator is itself a small model running on the phone.
 
-### Episode 4: Token budget (planned)
+### Episode 4: Token budget (prototype built)
+
+A first version is in `context.html` (see "Context window demo" above). It differs from the
+proposal below: for example, turns cannot be pinned.
 
 From the original plan: a chat client and an inference server, with the context window
 filling up and old turns being evicted.
